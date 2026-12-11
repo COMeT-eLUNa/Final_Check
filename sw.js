@@ -8,12 +8,12 @@
  * ASCII ONLY.
  */
 
-const CACHE = 'final-check-0.3.0';
+const CACHE = 'final-check-0.4.0';
 
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'app/app.css', 'app/preview.css', 'app/app.js', 'app/check-catalog.js', 'app/export.js', 'app/reflists.js',
-  'app/store.js', 'app/version.js', 'libs/jszip.min.js', 'libs/xlsx.mini.min.js',
+  'app/store.js', 'app/version.js', 'app/countries.js', 'libs/jszip.min.js', 'libs/xlsx.mini.min.js',
   'modules/final-check/align.js', 'modules/final-check/checks.js', 'modules/final-check/consistency.js',
   'modules/final-check/docx-model.js', 'modules/final-check/export-verify.js', 'modules/final-check/hidden-text.js',
   'modules/final-check/list-sort.js', 'modules/final-check/note-calls.js', 'modules/final-check/preview-renderer.js',

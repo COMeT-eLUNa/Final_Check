@@ -716,8 +716,26 @@ function _checkOrdinalSigns(src, tgt, alignment, add) {
  * `src` holds the terms of a list whose original column has no language: they are used for every original.
  */
 function _termRe(term, lang) {
-  const esc = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s\\u00a0]+');
-  if (lang === 'zh') return new RegExp(esc, 'g');
+  const escOf = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const esc = escOf(term).replace(/\s+/g, '[\\s\\u00a0]+');
+  // "\u4e2d\u56fd" (China) inside "\u53d1\u5c55\u4e2d\u56fd\u5bb6" (developing countries) and "\u5357\u975e" (South Africa) inside
+  // "\u6492\u54c8\u62c9\u4ee5\u5357\u975e\u6d32" (sub-Saharan Africa) are not countries.
+  if (lang === 'zh') {
+    const not = { '\u4e2d\u56fd': ['\u5c55', '\u5bb6'], '\u5357\u975e': ['\u4ee5', '\u6d32'] }[term];
+    return new RegExp(not ? '(?<!' + not[0] + ')' + esc + '(?!' + not[1] + ')' : esc, 'g');
+  }
+  // Russian declines its nouns ("\u0420\u043e\u0441\u0441\u0438\u0439\u0441\u043a\u043e\u0439 \u0424\u0435\u0434\u0435\u0440\u0430\u0446\u0438\u0438"): each word of four letters or more is
+  // matched by its stem and up to three letters of ending.
+  if (lang === 'ru') {
+    const words = term.trim().split(/\s+/).map(w => {
+      const m = /^(.*?\p{L}{3,}?)([\u0430\u0435\u0438\u043e\u0443\u044b\u044d\u044e\u044f\u0439\u044c]{0,2})(\)?)$/u.exec(w);
+      if (!m || w.length < 6) return escOf(w);   // "\u041f\u0435\u0440\u0443", "\u0422\u043e\u0433\u043e": short names do not decline
+      return escOf(m[1]) + '\\p{L}{0,3}' + escOf(m[3]);
+    });
+    return new RegExp('(?<![\\p{L}\\p{N}])' + words.join('[\\s\\u00a0]+') + '(?![\\p{L}\\p{N}])', 'gu');   // capitals as written
+  }
+  // Arabic writes "and", "with", "as" joined to the next word ("\u0648\u0641\u0631\u0646\u0633\u0627"): one or two of those letters may come first.
+  if (lang === 'ar') return new RegExp('(?<![\\p{L}\\p{N}])(?:[\\u0648\\u0641\\u0628\\u0643]{1,2})?' + esc + '(?![\\p{L}\\p{N}])', 'gu');
   return new RegExp('(?<![\\p{L}\\p{N}])' + esc + '(?![\\p{L}\\p{N}])', 'giu');
 }
 
@@ -759,6 +777,16 @@ function _checkRefLists(src, tgt, alignment, add, opts) {
         if (!expected.length) continue;
         const ok = expected.some(v => { const r = esReOf(v); r.lastIndex = 0; return r.test(tp.text || ''); });
         if (ok) continue;
+        // The term left as it is in the translation: part of a name kept in the original ("General Electric
+        // Company of Libya").
+        { const r = _termRe(m[0], lang === 'zh' ? 'zh' : 'en'); if (r.test(tp.text || '')) continue; }
+        // A one-word form written as an adjective ("Libia" -> "libio", "Luxemburgo" -> "luxemburgu\u00e9s").
+        const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const tFold = fold(tp.text);
+        if (expected.some(v => !/\s/.test(v.trim()) && v.trim().length >= 4 &&
+            new RegExp('(?<![\\p{L}])' + fold(v.trim()).slice(0, Math.max(4, v.trim().length - 3)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u').test(tFold))) continue;
+        // A form the list marks as wrong is reported by itself below, once.
+        if ((x.e.wrong || []).some(w => { const r = esReOf(w); r.lastIndex = 0; return r.test(tp.text || ''); })) continue;
         const key = expected[0] + '@' + tp.id;
         if (reported.has(key)) continue;
         reported.add(key);
