@@ -226,7 +226,14 @@ export function symbolOfUrl(url) {
   return { sym: _symBare(path), lang };
 }
 
-function _checkSymLinks(src, tgt, alignment, add) {
+/** Two bare symbols name the same document: equal, or one adds a bracketed qualifier ("(2023)", "(PartI)"). */
+function _sameDoc(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  return (b.indexOf(a + '(') === 0) || (a.indexOf(b + '(') === 0);
+}
+
+function _checkSymLinks(src, tgt, alignment, add, opts) {
   const check = (model, side) => {
     for (const p of model.paras) {
       for (const l of paragraphLinks(p)) {
@@ -235,7 +242,7 @@ function _checkSymLinks(src, tgt, alignment, add) {
         // The symbol the link text cites: a whole symbol, or else the number ("resolution 54/27").
         const written = findSymbols(l.text);
         if (written.length) {
-          if (written.some(w => _symBare(w.sym) === u.sym)) continue;
+          if (written.some(w => _sameDoc(_symBare(w.sym), u.sym))) continue;
           add({ check: 'symlinks', severity: 'error',
             title: 'Link opens another document: "' + written[0].sym + '" -> ' + u.sym,
             message: 'In the ' + side + ', the text "' + l.text + '" cites ' + written[0].sym + ' but its hyperlink (' + l.url + ') opens ' + u.sym + '.',
@@ -274,11 +281,12 @@ function _checkSymLinks(src, tgt, alignment, add) {
       const p = tgt.paras[id];
       if (p) for (const l of paragraphLinks(p)) { const u = symbolOfUrl(l.url); if (u) tLinks.push({ l, u, pid: id }); }
     }
-    const tSyms = new Set(tLinks.map(x => x.u.sym));
-    const unmatchedT = tLinks.filter(x => !sLinks.some(s => s.u.sym === x.u.sym));
+    const unmatchedT = tLinks.filter(x => !sLinks.some(s => _sameDoc(s.u.sym, x.u.sym)));
     for (const s of sLinks) {
-      if (tSyms.has(s.u.sym)) continue;
+      if (tLinks.some(x => _sameDoc(x.u.sym, s.u.sym))) continue;
       const other = unmatchedT.shift();
+      // A link simply missing is what the Hyperlinks check reports: said once, not twice.
+      if (!other && opts && opts.hyperlinks) continue;
       add({ check: 'symlinks', severity: other ? 'error' : 'warn',
         title: other ? ('Link opens another document: ' + s.u.sym + ' -> ' + other.u.sym) : ('Link missing in the translation: ' + s.u.sym),
         message: other
@@ -533,8 +541,12 @@ function _checkMasthead(src, tgt, alignment, add, opts) {
   // 6. The asterisks of the title page (footnotes of the masthead: "Item 69 (a) of the provisional agenda*").
   const allS = sTP.headerIds.concat(sTP.bodyIds).map(id => src.paras[id].text || '').join('\n');
   const allT = tTP.headerIds.concat(tTP.bodyIds).map(id => tgt.paras[id].text || '').join('\n');
-  const stars = (x) => (x.match(/\*/g) || []).length;
-  if (stars(allS) !== stars(allT)) {
+  // Final_Check: a note called by its own mark ("*", Word's custom mark) has it in the call, not in the text.
+  const marks = (model, ids) => ids.map(id => (model.paras[id].runs || []).filter(r => (r.fnRef || r.enRef) && r.customMark).map(r => r.customMark).join('')).join('');
+  const starsS = (allS.match(/\*/g) || []).length + (marks(src, sTP.headerIds.concat(sTP.bodyIds)).match(/\*/g) || []).length;
+  const starsT = (allT.match(/\*/g) || []).length + (marks(tgt, tTP.headerIds.concat(tTP.bodyIds)).match(/\*/g) || []).length;
+  const stars = (x) => (x === allS ? starsS : starsT);
+  if (starsS !== starsT) {
     add({ check: 'masthead', severity: 'warn',
       title: 'Title page asterisks: ' + stars(allS) + ' in the original, ' + stars(allT) + ' in the translation',
       message: 'The title page of the original carries ' + stars(allS) + ' asterisk(s) (masthead notes such as the agenda item or a reissue) and the translation ' + stars(allT) + '.',
@@ -638,20 +650,38 @@ function _checkOrdinalSigns(src, tgt, alignment, add) {
         srcParaId: sp ? sp.id : null, tgtParaId: tp.id, srcSpans: null, tgtSpans: [{ start, end }],
         excerpt: _excerpt(text, 140), srcText: '', tgtText: text.slice(m.index, end) });
     }
-    // A superscript "o" / "a" run after a figure instead of the indicator.
+  }
+  // Final_Check: TWO WAYS of writing ordinals in one translation. UN Spanish files write "28\u00ba" with the
+  // indicator AND with a raised letter ("28" + superscript "o"): both print alike and both are accepted
+  // (published documents use the raised letter), so neither is reported alone. A translation that MIXES them
+  // is reported where it departs from the way it uses most.
+  const sign = [], raised = [];
+  for (const tp of tgt.paras) {
+    const text = tp.text || '';
+    if (!/\d/.test(text)) continue;
+    const re = /\d\.?[\u00ba\u00aa]/g;
+    let m;
+    while ((m = re.exec(text)) !== null) sign.push({ tp, start: m.index, end: m.index + m[0].length });
     let pos = 0, prev = '';
     for (const r of (tp.runs || [])) {
       const t = r.t || '';
-      if (r.sup && /^(?:o|a|os|as|er)$/.test(t) && /\d\.?$/.test(prev)) {
-        add({ check: 'ordsigns', severity: 'warn',
-          title: 'Ordinal written with a superscript letter: "' + prev.slice(-3).trim() + t + '"',
-          message: 'The ordinal is written with a raised letter "' + t + '" (superscript formatting). UN Spanish uses the ordinal indicator "\u00ba" / "\u00aa" (or "er" on the line for 1er and 3er).',
-          srcParaId: sp ? sp.id : null, tgtParaId: tp.id, srcSpans: null, tgtSpans: [{ start: pos, end: pos + t.length }],
-          excerpt: _excerpt(text, 140), srcText: '', tgtText: prev.slice(-3).trim() + t });
-      }
+      if (r.sup && /^(?:o|a|os|as)$/.test(t) && /\d\.?$/.test(prev)) raised.push({ tp, start: pos, end: pos + t.length, shown: prev.slice(-3).trim() + t });
       prev = t ? t : prev;
       pos += t.length;
     }
+  }
+  if (!sign.length || !raised.length) return;
+  const odd = raised.length <= sign.length ? raised : sign;
+  const usual = odd === raised ? 'the indicator \u00ba / \u00aa (' + sign.length + ' times)' : 'a raised letter (' + raised.length + ' times)';
+  for (const o of odd) {
+    const text = o.tp.text || '';
+    const shown = o.shown || text.slice(Math.max(0, o.start - 2), o.end).trim();
+    const sId = alignment.tgtToSrc.get(o.tp.id);
+    add({ check: 'ordsigns', severity: 'warn',
+      title: 'Ordinal written another way: "' + shown + '"',
+      message: 'The translation writes its ordinals with ' + usual + ', but here ' + (odd === raised ? 'with a raised letter (superscript formatting)' : 'with the indicator \u00ba / \u00aa') + '. Either is accepted; one document should keep to one.',
+      srcParaId: (sId !== null && sId !== undefined) ? sId : null, tgtParaId: o.tp.id, srcSpans: null,
+      tgtSpans: [{ start: o.start, end: o.end }], excerpt: _excerpt(text, 140), srcText: '', tgtText: shown });
   }
 }
 
@@ -776,7 +806,7 @@ function _seqLabel(p) {
 
 const _SEQ_NAME = { roman: 'Section', section: 'Subsection', arabic: 'Paragraph', sub: 'Subparagraph', subsub: 'Sub-subparagraph' };
 
-function _checkSequenceOf(model, side, alignment, add) {
+function _checkSequenceOf(model, side, alignment, add, mirror) {
   const last = {};
   const reset = (...kinds) => { for (const k of kinds) delete last[k]; };
   for (const b of (model.blocks || [])) {
@@ -790,18 +820,31 @@ function _checkSequenceOf(model, side, alignment, add) {
     else if (l.kind === 'section') reset('sub', 'subsub');
     else if (l.kind === 'arabic') reset('sub', 'subsub');
     else if (l.kind === 'sub') reset('subsub');
-    const prev = last[l.kind];
-    last[l.kind] = { value: l.value, text: l.text, id: p.id };
-    if (!prev) continue;
-    if (l.value === prev.value + 1) continue;
+    // Final_Check: each kind keeps a STACK of runs. A "1." opens a new run (an annex, or a list nested in
+    // the numbered paragraphs: "7. ... objectives: 1. ... 5." then "8."); a label that continues an EARLIER
+    // run goes back to it, so "8." after the nested "5." continues "7.".
+    const stack = last[l.kind] || (last[l.kind] = []);
+    const cur = { value: l.value, text: l.text, id: p.id };
+    const prev = stack.length ? stack[stack.length - 1] : null;
+    if (!prev) { stack.push(cur); continue; }
+    if (l.value === prev.value + 1) { stack[stack.length - 1] = cur; continue; }
     // A restart ("1." of an annex, "a)" of a new list) is not an error.
-    if (l.value === 1) continue;
+    if (l.value === 1) { stack.push(cur); if (stack.length > 4) stack.shift(); continue; }
+    let back = -1;
+    for (let k = stack.length - 2; k >= 0; k--) if (stack[k].value + 1 === l.value) { back = k; break; }
+    if (back !== -1) { stack.length = back + 1; stack[back] = cur; continue; }
+    stack[stack.length - 1] = cur;
     let what;
     if (l.value === prev.value) what = 'is repeated';
     else if (l.value > prev.value + 1) what = 'jumps from ' + prev.text.trim() + ' to ' + l.text.trim();
     else what = 'goes back from ' + prev.text.trim() + ' to ' + l.text.trim();
     const isSrc = side === 'src';
     const other = isSrc ? alignment.srcToTgt.get(p.id) : alignment.tgtToSrc.get(p.id);
+    // Final_Check: the translation REPRODUCES a jump of the original (same labels, aligned paragraph): the
+    // original's warning says so, and the translation is not reported on its own.
+    const key = l.kind + ':' + prev.value + '>' + l.value;
+    if (isSrc) mirror.set(p.id, key);
+    else if (other !== null && other !== undefined && mirror.get(other) === key) continue;
     add({ check: 'sequence', severity: isSrc ? 'warn' : 'error',
       title: (isSrc ? 'Original: ' : 'Translation: ') + _SEQ_NAME[l.kind].toLowerCase() + ' numbering ' + (l.value === prev.value ? '"' + l.text.trim() + '" ' : '') + what,
       message: 'In the ' + (isSrc ? 'ORIGINAL' : 'translation') + ', the ' + _SEQ_NAME[l.kind].toLowerCase() + ' numbering ' +
@@ -814,8 +857,9 @@ function _checkSequenceOf(model, side, alignment, add) {
 }
 
 function _checkSequences(src, tgt, alignment, add) {
-  _checkSequenceOf(src, 'src', alignment, add);
-  _checkSequenceOf(tgt, 'tgt', alignment, add);
+  const mirror = new Map();
+  _checkSequenceOf(src, 'src', alignment, add, mirror);
+  _checkSequenceOf(tgt, 'tgt', alignment, add, mirror);
 }
 
 // ------------------------------------------------------------------
@@ -835,7 +879,7 @@ export function* runUnChecksStaged(src, tgt, alignment, opts) {
   yield stage(UN_CHECK_STAGES[0]);
   if (opts.docsymbols) _checkDocSymbols(src, tgt, alignment, add);
   yield stage(UN_CHECK_STAGES[1]);
-  if (opts.symlinks) _checkSymLinks(src, tgt, alignment, add);
+  if (opts.symlinks) _checkSymLinks(src, tgt, alignment, add, opts);
   yield stage(UN_CHECK_STAGES[2]);
   if (opts.masthead) _checkMasthead(src, tgt, alignment, add, opts);
   yield stage(UN_CHECK_STAGES[3]);
@@ -896,6 +940,45 @@ export function reconcileContainers(src, tgt, alignment) {
 }
 
 /** The tables of a model used only for layout: every paragraph with text paired to one OUTSIDE a table. */
+/**
+ * Pairs the paragraphs the alignment left alone on BOTH sides in the same gap: between two aligned
+ * paragraphs, as many lone paragraphs in the original as in the translation (up to four), taken in order.
+ * Short headings ("Connectivity" / "\u8fde\u901a" / "Conectividad") carry too little for the aligner to be sure
+ * of, and their neighbours already say where they go. Body paragraphs only. Returns how many were paired.
+ */
+export function fillGaps(src, tgt, alignment) {
+  const order = (model) => {
+    const out = [];
+    for (const b of (model.blocks || [])) {
+      if (b.type === 'p') out.push(model.paras[b.paraId]);
+      else if (b.type === 'table' && model.tables[b.tIdx]) for (const r of model.tables[b.tIdx].rows) for (const c of r) for (const id of c.paraIds) out.push(model.paras[id]);
+      else if (b.type === 'textbox') for (const id of (b.paraIds || [])) out.push(model.paras[id]);
+    }
+    return out.filter(p => p && p.loc.area === 'body' && (p.text || '').trim());
+  };
+  const sOrd = order(src), tOrd = order(tgt);
+  const tPos = new Map(tOrd.map((p, i) => [p.id, i]));
+  const aligned = (id) => { const t = alignment.srcToTgt.get(id); return t !== null && t !== undefined && tPos.has(t); };
+  let n = 0, i = 0;
+  while (i < sOrd.length) {
+    if (aligned(sOrd[i].id)) { i++; continue; }
+    let j = i;
+    while (j < sOrd.length && !aligned(sOrd[j].id)) j++;
+    const lo = i > 0 ? tPos.get(alignment.srcToTgt.get(sOrd[i - 1].id)) : -1;
+    const hi = j < sOrd.length ? tPos.get(alignment.srcToTgt.get(sOrd[j].id)) : tOrd.length;
+    const run = sOrd.slice(i, j);
+    if (lo !== undefined && hi !== undefined && hi > lo) {
+      const cand = tOrd.slice(lo + 1, hi);
+      const free = cand.filter(p => { const s0 = alignment.tgtToSrc.get(p.id); return s0 === null || s0 === undefined; });
+      if (free.length === cand.length && free.length === run.length && run.length <= 4) {
+        run.forEach((sp, k) => { alignment.srcToTgt.set(sp.id, free[k].id); alignment.tgtToSrc.set(free[k].id, sp.id); n++; });
+      }
+    }
+    i = j;
+  }
+  return n;
+}
+
 export function layoutTables(model, other, map) {
   const out = [];
   for (const t of model.tables) {
@@ -1095,7 +1178,7 @@ export function locator(model) {
     const p = model.paras[id];
     if (!p) return '';
     if (hfLabel.has(id)) return hfLabel.get(id);
-    if (p.loc.area === 'footnote') { const fn = model.footnotes.find(f => f.id === p.loc.fnId); return 'Footnote ' + (fn ? fn.num : ''); }
+    if (p.loc.area === 'footnote') { const fn = model.footnotes.find(f => f.id === p.loc.fnId); return 'Footnote ' + (fn ? (fn.num !== null && fn.num !== undefined ? fn.num : (fn.mark || '*')) : ''); }
     if (p.loc.area === 'endnote') { const en = model.endnotes.find(f => f.id === p.loc.fnId); return 'Endnote ' + (en ? en.num : ''); }
     if (p.loc.area === 'header') return 'Page header';
     if (p.loc.area === 'footer') return 'Page footer';

@@ -15,7 +15,7 @@ import { alignModels } from '../modules/final-check/align.js';
 import { runChecksStaged } from '../modules/final-check/checks.js';
 import { maskHiddenText } from '../modules/final-check/hidden-text.js';
 import { renderPreview } from '../modules/final-check/preview-renderer.js';
-import { runUnChecksStaged, inventory, locator, reconcileContainers, layoutTables, inRunningHeaderFooter } from '../modules/final-check/un-checks.js';
+import { runUnChecksStaged, inventory, locator, reconcileContainers, fillGaps, layoutTables, inRunningHeaderFooter } from '../modules/final-check/un-checks.js';
 import { SOURCE_LANGS, DEFAULT_SOURCE_LANG, detectSourceLang, langInfo } from '../modules/final-check/source-lang.js';
 import { CHECKS, GROUPS, AUDIT_CHECKS } from './check-catalog.js';
 import { loadLists, saveLists, listFromFile } from './reflists.js';
@@ -270,6 +270,7 @@ async function runAnalysis() {
     const alignment = alignModels(src, tgt);
     // The same text in a table on one side and in plain paragraphs on the other is layout, not an omission.
     reconcileContainers(src, tgt, alignment);
+    fillGaps(src, tgt, alignment);
     state.alignment = alignment;
     const issues = [];
     for (const gen of [runChecksStaged(src, tgt, alignment, opts), runUnChecksStaged(src, tgt, alignment, opts)]) {

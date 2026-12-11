@@ -258,9 +258,16 @@ function _timeCovered(fact, tgtText) {
 // as content: the source may type it by hand while the target auto-generates
 // it (invisible to the text), which would produce a spurious "missing figure".
 const _LEADING_MARKER_RE = /^\s*(?:\(?\d{1,3}[.)]|\(?[a-z]\)|\(?[ivxlcdm]{1,6}\))[ \t ]+/;
+/** Final_Check: how a note is called in a report: its number, or its own mark ("*") when it has one. */
+function _noteName(fn) { return fn ? (fn.num !== null && fn.num !== undefined ? String(fn.num) : (fn.mark || '*')) : ''; }
+
 function _leadingMarkerLen(text) {
   const m = (text || '').match(_LEADING_MARKER_RE);
-  return m ? m[0].length : 0;
+  if (m) return m[0].length;
+  // Final_Check: a label the way Arabic, Chinese or Russian write it ("11 -", "(\u0623)", "\u4e00.").
+  const fl = foreignLabel(text || '');
+  if (fl && fl.start < 4) { const ws = /^[ \t\u00a0]*/.exec((text || '').slice(fl.end)); return fl.end + (ws ? ws[0].length : 0); }
+  return 0;
 }
 
 /** Numbers <= this (integers, no magnitude) are usually written out in words in ES. */
@@ -301,6 +308,34 @@ function _sourceNumbers(text, srcLang) {
     if (norm.alts.has(f.start)) f.alt = norm.alts.get(f.start);
   }
   return facts;
+}
+
+/**
+ * Final_Check: the small figures (1-10) a SOURCE paragraph writes in figures, by value:
+ * { any, label (a capitalised word right before: "Action 10"), ordinal ("3rd", "1er", "21-\u0439") }.
+ */
+function _sourceFigures(text, srcLang) {
+  const out = new Map();
+  if (!text) return out;
+  const t = _enNumeralsOf(text, srcLang);
+  const re = /(?<![\d.,\/])(\d{1,2})(?![\d]|[.,]\d)/g;
+  let m;
+  while ((m = re.exec(t)) !== null) {
+    const v = parseInt(m[1], 10);
+    if (v < 1 || v > 10) continue;
+    const before = t.slice(Math.max(0, m.index - 30), m.index);
+    const after = t.slice(m.index + m[1].length, m.index + m[1].length + 4);
+    const e = out.get(v) || { any: false, label: false, ordinal: false };
+    e.any = true;
+    if (/(?:^|[^\p{L}])\p{Lu}[\p{L}.]*[ \u00a0]$/u.test(before) || /\b(?:vol|No|no|p|pp|para|paras|art|chap|sect)\.?[ \u00a0]$/.test(before)) e.label = true;
+    // Arabic and Chinese have no capitals: a word of theirs right before the figure ("\u0627\u0644\u0647\u062f\u0641 10", "\u76ee\u6807 10")
+    // is the label. Chinese "\u7b2c3" is an ordinal.
+    if (/[\u0600-\u06ff][ \u00a0]?$|[\u3400-\u9fff]$/.test(before)) e.label = true;
+    if (/\u7b2c[ \u00a0]?$/.test(before)) e.ordinal = true;
+    if (/^(?:st|nd|rd|th|er|re|e|\u00e8me|-?\u0439|-?\u044f|-?\u0435)(?![a-z])/i.test(after)) e.ordinal = true;
+    out.set(v, e);
+  }
+  return out;
 }
 
 /** Final_Check: a source text with its figures written the English way (same length), for the format rules. */
@@ -566,6 +601,8 @@ function _spacingFindings(text) {
     // straight into the next one ("...en 2025.El Comite") is the very defect
     // this rule is for.
     if (/[A-Za-z\u00c0-\u024f]/.test(m[1]) && m[1] === m[1].toUpperCase()) continue;
+    // Final_Check: a UN sales number ("Sales No. E.96.IV.13", "S.96.IV.13") is one code, not two sentences.
+    if (/^[A-Z]\.\d{2}\.[IVXL]+\./.test(text.slice(Math.max(0, m.index - 2)))) continue;
     // "secc. 17.B", "27.F": figures and ONE capital letter that is not the start
     // of a word are a numbered reference (a section, a part), not two sentences.
     // Unless that letter is a Spanish word of one letter starting a sentence
@@ -1173,8 +1210,8 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         add({
           check: 'footnotes',
           severity: 'error',
-          title: 'Footnote ' + pair.srcFn.num + ' has no counterpart',
-          message: 'Source footnote ' + pair.srcFn.num + ' has no recognizable counterpart in the target.',
+          title: 'Footnote ' + _noteName(pair.srcFn) + ' has no counterpart',
+          message: 'Source footnote ' + _noteName(pair.srcFn) + ' has no recognizable counterpart in the target.',
           srcParaId: pair.srcFn.paraIds[0] !== undefined ? pair.srcFn.paraIds[0] : null,
           tgtParaId: null,
           srcSpans: null,
@@ -1187,8 +1224,8 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         add({
           check: 'footnotes',
           severity: 'warn',
-          title: 'Footnote ' + pair.tgtFn.num + ' has no counterpart in the source',
-          message: 'Target footnote ' + pair.tgtFn.num + ' has no recognizable counterpart in the source. It may be a note added in translation.',
+          title: 'Footnote ' + _noteName(pair.tgtFn) + ' has no counterpart in the source',
+          message: 'Target footnote ' + _noteName(pair.tgtFn) + ' has no recognizable counterpart in the source. It may be a note added in translation.',
           srcParaId: null,
           tgtParaId: pair.tgtFn.paraIds[0] !== undefined ? pair.tgtFn.paraIds[0] : null,
           srcSpans: null,
@@ -1534,6 +1571,10 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       let refs = null;
       try { refs = checkSectionRefs(sp.text, tp.text, { leading: false }); } catch (_) { refs = null; }
       for (const f of (refs ? refs.findings : [])) {
+        // Final_Check: Arabic and Chinese write "annex I", "chap. III", "(XXV)" in words ("\u0627\u0644\u0645\u0631\u0641\u0642 \u0627\u0644\u0623\u0648\u0644",
+        // "\u9644\u4ef6\u4e00", "(\u062f-25)"): a Roman numeral of the translation is not "missing" from them.
+        if ((srcLang === 'ar' || srcLang === 'zh') && /^Reference not in the source/.test(f.title) &&
+            /^Reference not in the source: "?[IVXLCDM]+"?$/.test(f.title.trim())) continue;
         add({
           check: 'subsections',
           severity: 'warn',
@@ -1550,7 +1591,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         // A REAL label only: Word's automatic numbering, or one written in the text with its "." or
         // ")" ("F.", "IV.", "a)"). _labelOf alone also takes a bare figure before a tab ("12\t"),
         // which is fine when both sides are compared ('anchors') but not when one side is enough.
-        const realLabel = (p) => ((p.listPrefix || p.listMarker || leadingLabel(p.text)) ? _labelOf(p) : null);
+        const realLabel = (p) => ((p.listPrefix || p.listMarker || leadingLabel(p.text) || foreignLabel(p.text || '')) ? _labelOf(p) : null); // Final_Check: foreign labels count
         const sl = realLabel(sp), tl = realLabel(tp);
         const ambiguous = (l) => l.kind === 'letter' && /^[IVXLCDM]$/.test(l.text);
         const sameKind = (a, b) => a.kind === b.kind ||
@@ -1605,8 +1646,16 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       if (!tp || !tp.text) continue;
       if (tp.loc && tp.loc.table !== null && tp.loc.table !== undefined) continue;
       const markerLen = _leadingMarkerLen(tp.text);
+      const sp = src.paras[srcId];
+      const srcFig = _sourceFigures(sp ? sp.text : '', srcLang);
       for (const f of smallNumberStyleFindings(tp.text)) {
         if (f.start < markerLen) continue;
+        // Final_Check: the ORIGINAL as the judge. English (and the other originals) spell one to nine out
+        // too, so a figure 1-9 it keeps is a label or a technical value ("Action 1", "Goal 9", "vol. 1"),
+        // which the translation keeps as well; 10 only when a capitalised label introduces it
+        // ("Action 10"), and an ordinal when the original writes it in figures ("3rd plenary meeting").
+        const fk = srcFig.get(f.value);
+        if (fk && (f.ordinal ? fk.ordinal : (f.value <= 9 ? fk.any : fk.label))) continue;
         const bad = tp.text.slice(f.start, f.end);
         const msg = f.kind === 'word'
           ? 'In Spanish, numbers 1-10 (cardinal or ordinal) are written out in words: "' + bad + '" should be spelled out.'

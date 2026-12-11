@@ -31,13 +31,15 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
   (FR/RU/ZH/AR originals: figures, labels, untranslated words, lengths) and `modules/final-check/un-checks.js`
   (docsymbols, symlinks, masthead, romans, ordsigns, reflists, sequence, inventory, locator,
   `reconcileContainers` for layout tables).
-- Analysis: `maskHiddenText` -> `alignModels` -> `reconcileContainers` -> `runChecksStaged` (COMeT) +
+- Analysis: `maskHiddenText` -> `alignModels` -> `reconcileContainers` -> `fillGaps` -> `runChecksStaged` (COMeT) +
   `runUnChecksStaged` (new) -> filters (disabled checks, running headers/footers, layout tables).
 - Not ported (they depend on COMeT's transformations): `formatting`, `fmtlists`.
 
 ## Back-porting to COMeT
 Every change to a copied file carries a `Final_Check:` comment. When one would help COMeT's Final Check
 too, tell the user. Candidates so far: numbering counters per abstract list with lvlOverride/startOverride
-(docx-model.js), `effectiveLength`, `toEnNumerals`, `foreignLabel`, `reconcileContainers`, ignoring running
+(docx-model.js), HYPERLINK fields read as links (docx-model.js `_hyperlinkFieldUrl`), the small-number style judged
+by the original (checks.js `_sourceFigures`), volumes/actions as reference words (number-format-es.js), sales numbers
+in the run-together rule, labels ignored by the consistency check, `fillGaps` (un-checks.js), `effectiveLength`, `toEnNumerals`, `foreignLabel`, `reconcileContainers`, ignoring running
 headers/footers, the new checks in un-checks.js. Loading JSZip uses `import.meta.url` instead of
 `chrome.runtime.getURL` (docx-model.js, export-verify.js): do NOT carry that back.

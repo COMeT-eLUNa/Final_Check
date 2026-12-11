@@ -180,7 +180,9 @@ const _ORDINALS = {
 
 // Stretches whose figure is not a quantity: a Chinese month ("12 yue" is "diciembre" in Spanish).
 const _SKIP = {
-  zh: /\d{1,2}(?=\u6708)/g
+  zh: /\d{1,2}(?=\u6708)/g,
+  // The session of an old resolution: "2625 (\u062f-25)" is "2625 (XXV)", "(\u062f\u0625-10)" a special session.
+  ar: /(?<=\u062f[ \u00a0]?(?:\u0625[ \u00a0]?)?-[ \u00a0]?)\d{1,2}/g
 };
 
 /**
@@ -202,11 +204,11 @@ export function numberProfile(lang) {
 // Text of the original left in the Spanish
 // ------------------------------------------------------------------
 
-// French words that cannot be Spanish (no "la", "de", "que", "en", "son", "a"...).
+// French words that cannot be Spanish (no "la", "de", "que", "en", "son", "a"; nor "sur" = Sur, "par", "plus").
 const _FR_ONLY_WORDS = [
-  'les', 'des', 'du', 'aux', 'dans', 'avec', 'sur', 'qui', 'est', 'sont', 'cette', 'ces', 'leur',
-  'leurs', 'par', 'pour', 'une', 'ont', 'aussi', 'mais', 'ou', 'il', 'ils', 'elle', 'elles', 'nous', 'vous',
-  'au', 'et', 'pas', 'plus', 'tout', 'tous', 'toutes', '\u00e9t\u00e9', 'avait', 'sera', 'peut', 'doit'
+  'les', 'des', 'du', 'aux', 'dans', 'avec', 'qui', 'est', 'sont', 'cette', 'ces', 'leur',
+  'leurs', 'pour', 'une', 'ont', 'aussi', 'mais', 'ou', 'il', 'ils', 'elle', 'elles', 'nous', 'vous',
+  'au', 'et', 'pas', 'tout', 'tous', 'toutes', '\u00e9t\u00e9', 'avait', 'sera', 'peut', 'doit'
 ];
 const _FR_ONLY_RE = new RegExp('(?<![\\p{L}\\p{N}_])(' + _FR_ONLY_WORDS.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
 const _SCRIPT_WORD_RE = {
@@ -257,7 +259,7 @@ export function sourceWordHits(text, lang) {
 
 /**
  * The length of a text measured in "Spanish letters": a Chinese character counts as four, an Arabic letter
- * as 1.2 (Arabic does not write its short vowels). Latin and Cyrillic text count as they are, so an
+ * as 1.35 (Arabic does not write its short vowels). Latin and Cyrillic text count as they are, so an
  * English or Spanish text measures exactly its length.
  */
 export function effectiveLength(text) {
@@ -265,7 +267,7 @@ export function effectiveLength(text) {
   const han = _count(_HAN_RE, t);
   if (!han && !_ARABIC_LETTER_RE.test(t)) return t.length;
   const ara = _count(_ARA_RE, t);
-  return Math.round(t.length + 3 * han + 0.2 * ara);
+  return Math.round(t.length + 3 * han + 0.35 * ara);
 }
 
 // ------------------------------------------------------------------

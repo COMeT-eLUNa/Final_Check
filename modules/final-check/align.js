@@ -19,7 +19,7 @@
  * ASCII ONLY: non-ASCII characters in strings are written as \uXXXX escapes.
  */
 
-import { effectiveLength } from './source-lang.js';
+import { effectiveLength, foreignLabel } from './source-lang.js';
 
 const GAP_PENALTY = 0.30;   // cost of skipping a paragraph on either side
 const BAND = 60;            // half-width of the DP band (paragraphs)
@@ -87,6 +87,9 @@ const _LEADING_MARKER_RE = /^\s*(?:\(?\d{1,3}[.)]|\(?[a-z]\)|\(?[ivxlcdm]{1,6}\)
 function _features(para) {
   let text = (para.text || '').trim();
   text = text.replace(_LEADING_MARKER_RE, '');
+  // Final_Check: and a label written the Arabic, Chinese or Russian way ("11 -", "(\u0623)").
+  const fl = foreignLabel(text);
+  if (fl && fl.start < 4) text = text.slice(fl.end).trim();
   return {
     // Final_Check: measured in "Spanish letters" (source-lang.js): a Chinese character counts as four, so a
     // Chinese paragraph and its Spanish translation measure alike. Latin text measures its plain length.
