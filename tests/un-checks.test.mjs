@@ -8,6 +8,7 @@ import { suite, check, finish } from './lib/harness.mjs';
 import { findSymbols, symbolOfUrl, findDates, romanNumerals, runUnChecks, fillGaps, untranslatedPart, contentsParts, linkSpans } from '../modules/final-check/un-checks.js';
 import { _hyperlinkFieldUrl } from '../modules/final-check/docx-model.js';
 import { listFromRows } from '../app/reflists.js';
+import { builtinCountryList } from '../app/countries.js';
 
 suite('un-checks');
 
@@ -139,6 +140,19 @@ check('World War II is not a reference', run(model(['since World War II']), mode
   const p = { runs: [{ t: 'S/2022/427', link: 'u1' }, { t: ', para. 30 (see ' }, { t: 'S/2022/427', link: 'u1' }, { t: ')' }] };
   const l = linkSpans(p);
   check('same address twice = two links', l.length === 2 && l[0].text === 'S/2022/427' && l[1].start === 26, JSON.stringify(l));
+}
+
+// ---- The built-in list of Member States ----
+{
+  const L = builtinCountryList(true);
+  check('built-in list: 195 States, each with a Spanish form', L.entries.length === 195 && L.entries.every(e => e.es.length && e.terms.en), String(L.entries.length));
+  const lists = [L];
+  const go = (lang, s, t) => titles(run(model(s), model(t), { srcLang: lang, reflists: true, refLists: lists }).filter(i => i.check === 'reflists'));
+  check('wrong Spanish form reported once', go('en', ['Turkey and New Zealand.'], ['Turqu\u00eda y Nueva Zelandia.']).join('|') === 'Non-standard form: "Turqu\u00eda" -> "T\u00fcrkiye"');
+  check('Russian declined name found', go('ru', ['\u0414\u0435\u043b\u0435\u0433\u0430\u0446\u0438\u044f \u0420\u043e\u0441\u0441\u0438\u0439\u0441\u043a\u043e\u0439 \u0424\u0435\u0434\u0435\u0440\u0430\u0446\u0438\u0438.'], ['La delegaci\u00f3n de Rusia.']).length === 1);
+  check('Russian common words are not short country names', go('ru', ['\u043f\u0435\u0440\u0435\u0434 \u0442\u0435\u043c, \u0441\u0430\u043c\u043e \u0441\u043e\u0431\u043e\u0439.'], ['Antes de eso.']).length === 0);
+  check('Chinese "developing countries" is not China', go('zh', ['\u53d1\u5c55\u4e2d\u56fd\u5bb6\u548c\u6492\u54c8\u62c9\u4ee5\u5357\u975e\u6d32'], ['Los pa\u00edses en desarrollo y \u00c1frica Subsahariana']).length === 0);
+  check('name kept in the original and adjective accepted', go('en', ['The General Electric Company of Libya.', 'Fuel smuggled out of Libya.'], ['La General Electric Company of Libya.', 'El combustible libio de contrabando.']).length === 0);
 }
 
 finish();

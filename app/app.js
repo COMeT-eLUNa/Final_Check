@@ -19,6 +19,7 @@ import { runUnChecksStaged, inventory, locator, reconcileContainers, fillGaps, u
 import { SOURCE_LANGS, DEFAULT_SOURCE_LANG, detectSourceLang, langInfo } from '../modules/final-check/source-lang.js';
 import { CHECKS, GROUPS, AUDIT_CHECKS } from './check-catalog.js';
 import { loadLists, saveLists, listFromFile } from './reflists.js';
+import { builtinCountryList, countryRows, COUNTRY_COLUMNS } from './countries.js';
 import { exportExcel, exportHtml } from './export.js';
 import { APP_VERSION } from './version.js';
 
@@ -101,13 +102,57 @@ function setAllChecks(value) {
 // Reference lists panel
 // ------------------------------------------------------------------
 
+// The built-in list of Member States: on unless switched off (localStorage fc_builtin_countries = '0').
+function builtinOn() {
+  try { return localStorage.getItem('fc_builtin_countries') !== '0'; } catch (_) { return true; }
+}
+
+/** The lists the analysis uses: the built-in one (when on) and the user's own. */
+function activeLists() {
+  return (builtinOn() ? [builtinCountryList(true)] : []).concat(state.lists);
+}
+
+function downloadCountries() {
+  if (typeof XLSX === 'undefined') { alert('The spreadsheet library did not load.'); return; }
+  const head = ['English', 'French', 'Russian', 'Chinese', 'Arabic', 'Spanish', 'Wrong'];
+  const ws = XLSX.utils.aoa_to_sheet([head].concat(countryRows()));
+  ws['!cols'] = COUNTRY_COLUMNS.map(() => ({ wch: 34 }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Member States');
+  XLSX.writeFile(wb, 'FinalCheck_Member_States.xlsx');
+}
+
 async function renderListsPanel() {
   const host = $('listsBody');
   host.textContent = '';
+  {
+    const b = builtinCountryList(true);
+    const row = document.createElement('div');
+    row.className = 'list-row';
+    const inp = document.createElement('input');
+    inp.type = 'checkbox';
+    inp.checked = builtinOn();
+    inp.title = 'Use this list';
+    inp.addEventListener('change', () => {
+      try { localStorage.setItem('fc_builtin_countries', inp.checked ? '1' : '0'); } catch (_) { /* private mode */ }
+      updateListsButton();
+    });
+    const name = document.createElement('span');
+    name.className = 'list-name';
+    name.textContent = b.name;
+    const info = document.createElement('small');
+    info.textContent = b.entries.length + ' entries \u00b7 columns: ' + b.columns.join(', ') + ' \u00b7 Download it to correct it, then load it as your own list and switch this one off.';
+    const dl = document.createElement('button');
+    dl.className = 'btn small';
+    dl.textContent = 'Download (Excel)';
+    dl.addEventListener('click', downloadCountries);
+    row.append(inp, name, info, dl);
+    host.appendChild(row);
+  }
   if (!state.lists.length) {
     const p = document.createElement('p');
     p.className = 'muted';
-    p.textContent = 'No list loaded yet.';
+    p.textContent = 'No list of your own loaded yet.';
     host.appendChild(p);
   }
   for (const l of state.lists) {
@@ -141,8 +186,8 @@ async function renderListsPanel() {
 }
 
 function updateListsButton() {
-  const n = state.lists.filter(l => l.enabled).length;
-  $('btnLists').textContent = 'Reference lists' + (state.lists.length ? ' (' + n + '/' + state.lists.length + ')' : '');
+  const n = state.lists.filter(l => l.enabled).length + (builtinOn() ? 1 : 0);
+  $('btnLists').textContent = 'Reference lists (' + n + '/' + (state.lists.length + 1) + ')';
 }
 
 async function addListFiles(files) {
@@ -256,7 +301,7 @@ const _frame = () => new Promise(r => setTimeout(r, 0));
 async function runAnalysis() {
   if (!state.src || !state.tgt || state.running) return;
   const st = _checkState();
-  const opts = { ...st, srcLang: state.srcLang, refLists: state.lists };
+  const opts = { ...st, srcLang: state.srcLang, refLists: activeLists() };
   if (!Object.keys(CHECKS).some(id => st[id])) { setStatus('Select at least one check.', true); return; }
   state.running = true;
   $('btnRun').disabled = true;
