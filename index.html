@@ -21,6 +21,7 @@
     <div><strong>Final Check</strong> <span id="appVersion" class="muted"></span><br><small class="muted">Original &#8594; Spanish</small></div>
   </div>
   <div class="actions">
+    <button id="btnHelp" class="btn" title="How to use Final Check and what it checks">Help</button>
     <button id="btnChecks" class="btn" title="Choose the checks to run">Checks</button>
     <button id="btnLists" class="btn" title="Load lists of terms to check (country names, programme items...)">Reference lists</button>
     <button id="btnRun" class="btn primary" disabled>Analyze</button>
@@ -96,6 +97,30 @@
     </div>
   </section>
 </main>
+
+<dialog id="dlgHelp" class="dlg">
+  <div class="dlg-head"><strong>Help</strong> <span class="dlg-tools"><button class="btn small btn-close">Close</button></span></div>
+  <div class="dlg-body help">
+    <h3>How to use it</h3>
+    <ol>
+      <li>Drop the original (.docx) on the left preview and the Spanish translation (.docx) on the right one, or both at once on either side. <em>Open&#8230;</em> does the same.</li>
+      <li>Choose the language of the original (English by default). When the text looks like another language a banner suggests it; the app never changes it by itself.</li>
+      <li>Click <strong>Analyze</strong>. Click a finding to see both paragraphs side by side; <strong>&#215;</strong> dismisses it (it stays out of the report; tick <em>Dismissed</em> to see it again).</li>
+      <li>Download the report as <strong>Excel</strong> or <strong>HTML</strong>. Corrections are made by hand in Word: Final Check never changes your files.</li>
+    </ol>
+    <h3>What it checks</h3>
+    <p>Figures and number formats, currencies, dates, ordinals and Roman numerals, numbering sequences (in the original too), paragraphs, sentences, footnotes and tables, list order, UN document symbols byte for byte and the documents their links open, the title page and the corner symbol, web links, signs, reference lists and names on sanctions lists, untranslated text, doubled words, brackets and quotation marks, spacing, and consistency (the same sentence translated two ways). <strong>Checks</strong> lists them, each with an explanation, and switches any of them off.</p>
+    <p>Left out on purpose: the running page headers and footers (page numbers, job numbers; the title page is checked), the table of contents and lists of annexes (their titles are checked where they stand), and a part left in the original's language, such as annexes circulated as submitted (one finding says where it starts).</p>
+    <h3>Tabs</h3>
+    <p><strong>Findings</strong>: errors (red) and warnings (amber), filtered by severity, category or text. <strong>Inventory</strong>: what each file holds (paragraphs, tables, notes, pictures, links, symbols...), differences in red. <strong>Audit log</strong>: a second look at the risky places (symbols, title page, sanctions names, money, casualty figures, every figure).</p>
+    <h3>Pages</h3>
+    <p>A .docx has no fixed pages. To see the page of the original each finding is on, give the PDF of the original: <em>PDF for pages&#8230;</em> on the original's preview, or drop it there.</p>
+    <h3>Reference lists</h3>
+    <p>A built-in list of the Member States (United Nations short names in the six languages) is on by default; it was compiled to be reviewed: download it, correct it and load it as your own list. Load lists of your own (country names, programme items, titles) from Excel, .csv or .txt.</p>
+    <h3>Privacy</h3>
+    <p>Everything runs in this browser. No document leaves the computer; lists and settings are kept in this browser only. Installed as an app (address bar &#8594; Install), it also works offline.</p>
+  </div>
+</dialog>
 
 <dialog id="dlgChecks" class="dlg">
   <div class="dlg-head"><strong>Checks</strong>

@@ -875,6 +875,7 @@ async function init() {
 
   wirePane('src');
   wirePane('tgt');
+  $('btnHelp').addEventListener('click', () => $('dlgHelp').showModal());
   $('btnPdf').addEventListener('click', () => $('pdfFile').click());
   $('pdfFile').addEventListener('change', () => { const f = $('pdfFile').files[0]; $('pdfFile').value = ''; if (f) loadPdf(f); });
   _pdfLabel();
