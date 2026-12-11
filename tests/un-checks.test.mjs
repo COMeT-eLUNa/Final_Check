@@ -5,7 +5,8 @@
  */
 
 import { suite, check, finish } from './lib/harness.mjs';
-import { findSymbols, symbolOfUrl, findDates, romanNumerals, runUnChecks, fillGaps, untranslatedPart, contentsParts, linkSpans, nameBeforeRef } from '../modules/final-check/un-checks.js';
+import { findSymbols, symbolOfUrl, findDates, romanNumerals, runUnChecks, fillGaps, untranslatedPart, contentsParts, linkSpans, nameBeforeRef, joinTableRows, joinedModel, placeOnCell, reconcileContainers } from '../modules/final-check/un-checks.js';
+import { alignModels } from '../modules/final-check/align.js';
 import { _hyperlinkFieldUrl } from '../modules/final-check/docx-model.js';
 import { listFromRows } from '../app/reflists.js';
 import { builtinCountryList } from '../app/countries.js';
@@ -163,6 +164,32 @@ check('World War II is not a reference', run(model(['since World War II']), mode
   check('sanctions reference missing', g('Mutassim Qadhafi (LYi.014) travelled.', 'Mutassim Qadhafi viajo.').join('|') === 'Sanctions reference missing: "LYi.014" (Mutassim Qadhafi)');
   check('person name spelled otherwise', /written differently/.test(g('Mutassim Qadhafi (LYi.014) travelled.', 'Mutasim Gadafi (LYi.014) viajo.').join('|')));
   check('entity name translated is fine', g('Al-Qaida in the Islamic Maghreb (QDe.014) acted.', 'Al-Qaida en el Magreb Islamico (QDe.014) actuo.').length === 0);
+}
+
+// ---- A table on one side, the same rows as paragraphs on the other ----
+{
+  const src = model(['Recommendations', 'The Panel recommends:', 'Recommendation 1.\tTo include an additional designation criterion for armed groups.',
+    'Recommendation 2.\tTo update the guidance note on the asset freeze of 2017.', 'Recommendation 3.\tTo remind Member States of their obligations under resolution 2701 (2023).', 'Annexes']);
+  const tp = ['Recomendaciones', 'El Grupo formula las siguientes recomendaciones:',
+    'Recomendaci\u00f3n 1.', 'Incluir un criterio de designaci\u00f3n adicional para los grupos armados.',
+    'Recomendaci\u00f3n 2.', 'Actualizar la nota orientativa sobre la congelaci\u00f3n de activos de 2017.',
+    'Recomendaci\u00f3n 3.', 'Recordar a los Estados Miembros sus obligaciones con arreglo a la resoluci\u00f3n 2701 (2023).', 'Anexos'];
+  const paras = tp.map((t, id) => ({ id, text: t, runs: [{ t }], loc: { area: 'body', table: id >= 2 && id <= 7 ? 0 : null, row: id >= 2 && id <= 7 ? (id - 2) >> 1 : undefined, col: id >= 2 && id <= 7 ? id % 2 : undefined }, listPrefix: '' }));
+  const rows = [[{ paraIds: [2] }, { paraIds: [3] }], [{ paraIds: [4] }, { paraIds: [5] }], [{ paraIds: [6] }, { paraIds: [7] }]];
+  const tgt = { paras, blocks: [{ type: 'p', paraId: 0 }, { type: 'p', paraId: 1 }, { type: 'table', tIdx: 0 }, { type: 'p', paraId: 8 }],
+    tables: [{ idx: 0, rows }], footnotes: [], endnotes: [], headerFooters: [], stats: {} };
+  const al = alignModels(src, tgt);
+  reconcileContainers(src, tgt, al);
+  const joins = joinTableRows(src, tgt, al);
+  check('each row joined to its paragraph', joins.map(j => j.ids.join('+') + '>' + j.other).join(' ') === '2+3>2 4+5>3 6+7>4', JSON.stringify(joins));
+  check('the text cell points to the paragraph', al.tgtToSrc.get(5) === 3 && al.srcToTgt.get(3) === 4);
+  const jm = joinedModel(tgt, joins, 'tgt');
+  check('joined row read as one paragraph', jm.paras[2].text === 'Recomendaci\u00f3n 1.\tIncluir un criterio de designaci\u00f3n adicional para los grupos armados.' && jm.paras[2].runs.length === 3 && tgt.paras[2].text === 'Recomendaci\u00f3n 1.');
+  const at = jm.paras[4].text.indexOf('2017');
+  const pl = placeOnCell(tgt, joins, 'tgt', 4, [{ start: at, end: at + 4 }]);
+  check('finding placed on the cell of its span', pl.paraId === 5 && tgt.paras[5].text.slice(pl.spans[0].start, pl.spans[0].end) === '2017', JSON.stringify(pl));
+  check('whole-paragraph finding on the longest cell', placeOnCell(tgt, joins, 'tgt', 6, null).paraId === 7);
+  check('other paragraphs untouched', placeOnCell(tgt, joins, 'tgt', 1, null).paraId === 1);
 }
 
 finish();
