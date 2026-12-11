@@ -17,7 +17,10 @@ files. Everything runs in the browser; no document is sent anywhere.
    on either side; or use Open...).
 3. Click **Analyze**. Click a finding to see both paragraphs; export the report as Excel or HTML.
 
-**Checks** chooses the checks to run; **Reference lists** loads lists of terms to check against.
+**Checks** chooses the checks to run. **Reference lists** holds the built-in list of the Member States
+(UN short names in the six languages, to review; it can be switched off or downloaded as Excel) and loads
+lists of your own. **PDF for pages...** (optional) takes the PDF of the original, so the report shows the
+page of each finding.
 
 ## Origin
 

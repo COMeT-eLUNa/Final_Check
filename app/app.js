@@ -22,6 +22,7 @@ import { loadLists, saveLists, listFromFile } from './reflists.js';
 import { builtinCountryList, countryRows, COUNTRY_COLUMNS } from './countries.js';
 import { exportExcel, exportHtml } from './export.js';
 import { APP_VERSION } from './version.js';
+import { readPdfPages, pagesOfModel } from './pdf-pages.js';
 
 const $ = (id) => document.getElementById(id);
 const CHECKS_KEY = 'fc_checks';
@@ -35,6 +36,7 @@ const state = {
   inventory: [],
   dismissed: new Set(),
   lists: [],
+  pdf: null, srcPages: null,      // the original's PDF (optional) and the page of each of its paragraphs
   running: false,
   selected: null
 };
@@ -229,7 +231,7 @@ async function loadFile(side, file, parsed) {
   try {
     const model = parsed || await parseDocxModel(file);
     model.fileName = file.name;
-    if (side === 'src') { state.src = model; state.srcFile = file; } else { state.tgt = model; state.tgtFile = file; }
+    if (side === 'src') { state.src = model; state.srcFile = file; computePages(); } else { state.tgt = model; state.tgtFile = file; }
     pane.querySelector('.file-name').textContent = file.name;
     pane.querySelector('.file-name').title = file.name;
     pane.querySelector('.file-info').textContent = _fileInfo(model);
@@ -414,7 +416,7 @@ function buildRows(issues, src, tgt) {
       .replace(/ introduced by the eLUNa export/g, '').replace(/ by the eLUNa export/g, ''),
     location: i.location || locS(i.srcParaId) || locT(i.tgtParaId) || '',
     tgtLocation: locT(i.tgtParaId) || '',
-    page: 'n/a',
+    page: _pageOf(i.srcParaId, i.tgtParaId),
     srcParaId: i.srcParaId, tgtParaId: i.tgtParaId
   }));
   // Document order: by the original's paragraph (or the translation's), errors first within a paragraph.
@@ -714,6 +716,7 @@ function reportData() {
 // ------------------------------------------------------------------
 
 const _pane = (side) => $(side === 'src' ? 'paneSrc' : 'paneTgt');
+const _pdfFiles = (dt) => [...((dt && dt.files) || [])].filter(f => /\.pdf$/i.test(f.name));
 const _docxFiles = (dt) => [...((dt && dt.files) || [])].filter(f => /\.docx$/i.test(f.name));
 const _hasFiles = (dt) => !!dt && [...(dt.types || [])].includes('Files');
 
@@ -749,7 +752,10 @@ function loadPair(files) {
 }
 
 function _dropped(side, dt) {
+  const pdfs = _pdfFiles(dt);
+  if (pdfs.length) loadPdf(pdfs[0]);
   const files = _docxFiles(dt);
+  if (!files.length && pdfs.length) return;
   if (!files.length) {
     if (dt && dt.files && dt.files.length) setStatus('Only .docx files can be checked.', true);
     return;
@@ -760,6 +766,64 @@ function _dropped(side, dt) {
     return;
   }
   loadFile(side, files[0]);
+}
+
+// ------------------------------------------------------------------
+// The original's PDF (optional): the page column
+// ------------------------------------------------------------------
+
+/**
+ * The page of the original a finding is on: its paragraph's, or, for a finding of the translation only, that of
+ * the nearest paragraph before it that has a counterpart ("~48": near page 48). "n/a" without a PDF.
+ */
+function _pageOf(srcId, tgtId) {
+  if (!state.srcPages) return 'n/a';
+  if (srcId !== null && srcId !== undefined) return state.srcPages.get(srcId) || 'n/a';
+  if (tgtId === null || tgtId === undefined || !state.alignment || !state.tgt) return 'n/a';
+  const t2s = state.alignment.tgtToSrc;
+  for (let id = tgtId; id >= 0 && id > tgtId - 400; id--) {
+    const s = t2s.get(id);
+    if (s !== null && s !== undefined && state.srcPages.get(s)) return '~' + state.srcPages.get(s);
+  }
+  return 'n/a';
+}
+
+/** The page of each paragraph of the original, from its PDF; the findings table shows it at once. */
+function computePages() {
+  state.srcPages = null;
+  if (state.pdf && state.src) {
+    const map = pagesOfModel(state.pdf, state.src);
+    if (map.total && map.found / map.total < 0.3) {
+      setStatus('The PDF "' + state.pdf.name + '" does not seem to be this original (' + map.found + ' of ' + map.total + ' paragraphs found): pages not shown.', true);
+    } else state.srcPages = map;
+  }
+  _pdfLabel();
+  if (state.findings && state.findings.length) {
+    for (const r of state.findings) r.page = _pageOf(r.srcParaId, r.tgtParaId);
+    renderFindings();
+  }
+}
+
+function _pdfLabel() {
+  const b = $('btnPdf');
+  if (!b) return;
+  b.textContent = state.pdf ? 'PDF: ' + (state.srcPages ? state.pdf.pageCount + ' pages' : 'not this document') : 'PDF for pages\u2026';
+  b.title = state.pdf ? state.pdf.name + ' \u2014 Click to choose another PDF of the original.' : 'Optional: the PDF of the original, to show the page of each finding (read in this browser).';
+}
+
+async function loadPdf(file) {
+  setStatus('Reading ' + file.name + '\u2026');
+  try {
+    state.pdf = await readPdfPages(file, (i, n) => setStatus('Reading ' + file.name + ': page ' + i + ' of ' + n + '\u2026'));
+    computePages();
+    if (state.srcPages) setStatus('PDF of the original read: ' + state.pdf.pageCount + ' pages. The page column shows where each finding is.');
+    else if (!state.src) setStatus('PDF read. Now load the original (.docx).');
+  } catch (e) {
+    console.error(e);
+    state.pdf = null;
+    _pdfLabel();
+    setStatus('Could not read the PDF "' + file.name + '": ' + e.message, true);
+  }
 }
 
 function wirePane(side) {
@@ -787,8 +851,11 @@ function wirePageDrop() {
   window.addEventListener('drop', (e) => {
     if (!_hasFiles(e.dataTransfer)) return;
     e.preventDefault();
+    const pdfs = _pdfFiles(e.dataTransfer);
+    if (pdfs.length) loadPdf(pdfs[0]);
     const files = _docxFiles(e.dataTransfer);
     if (files.length === 2) loadPair(files);
+    else if (!files.length && pdfs.length) return;
     else if (files.length) setStatus('Drop the file on the preview of the original or on that of the translation.', true);
   });
 }
@@ -808,6 +875,9 @@ async function init() {
 
   wirePane('src');
   wirePane('tgt');
+  $('btnPdf').addEventListener('click', () => $('pdfFile').click());
+  $('pdfFile').addEventListener('change', () => { const f = $('pdfFile').files[0]; $('pdfFile').value = ''; if (f) loadPdf(f); });
+  _pdfLabel();
   wirePageDrop();
   renderEmptyPane('src');
   renderEmptyPane('tgt');
