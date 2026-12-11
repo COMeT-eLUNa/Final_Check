@@ -26,7 +26,8 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
 - `index.html` + `app/app.js` (orchestrator: files dropped on the previews, analysis, findings table,
   inventory, audit log, previews), `app/check-catalog.js` (checks, groups, tooltips), `app/reflists.js`
   (reference lists from xlsx/csv/txt), `app/countries.js` (built-in Member States list, on unless localStorage
-  `fc_builtin_countries` = '0'), `app/export.js` (Excel / HTML), `app/store.js` (IndexedDB).
+  `fc_builtin_countries` = '0'), `app/pdf-pages.js` (optional PDF of the original -> page column; pdf.js in
+  `libs/pdfjs`), `app/export.js` (Excel / HTML), `app/store.js` (IndexedDB).
 - Engine copied from COMeT commit `fa534c9`, SAME PATHS: `modules/final-check/` (docx-model, align, checks,
   preview-renderer...), `core/`, `services/srx-segmenter.js`. New here: `modules/final-check/source-lang.js`
   (FR/RU/ZH/AR originals: figures, labels, untranslated words, lengths) and `modules/final-check/un-checks.js`

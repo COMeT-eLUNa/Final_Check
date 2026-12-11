@@ -49,7 +49,7 @@
     </nav>
     <div id="panel-findings" class="panel">
       <table class="grid findings">
-        <thead><tr><th class="c-n">#</th><th class="c-sev"></th><th class="c-cat">Category</th><th class="c-src"><span class="src-lang-name">English</span> text</th><th class="c-tgt">Spanish text</th><th class="c-issue">Issue</th><th class="c-loc">Location</th><th class="c-page" title="A .docx has no fixed pagination"><span class="src-lang-name">English</span> page</th><th class="c-act"></th></tr></thead>
+        <thead><tr><th class="c-n">#</th><th class="c-sev"></th><th class="c-cat">Category</th><th class="c-src"><span class="src-lang-name">English</span> text</th><th class="c-tgt">Spanish text</th><th class="c-issue">Issue</th><th class="c-loc">Location</th><th class="c-page" title="A .docx has no fixed pagination: give the PDF of the original (PDF for pages...) to see the page of each finding"><span class="src-lang-name">English</span> page</th><th class="c-act"></th></tr></thead>
         <tbody id="findingsBody"></tbody>
       </table>
       <p id="emptyFindings" class="muted empty"></p>
@@ -69,7 +69,7 @@
   </section>
   <div id="splitter" class="splitter" title="Drag to resize"></div>
   <section class="previews">
-    <div class="pane" id="paneSrc" title="Drop the original (.docx) here. You can also drop both files at once.">
+    <div class="pane" id="paneSrc" title="Drop the original (.docx) here. You can also drop both files at once, and the PDF of the original to see the page of each finding.">
       <div class="pane-head">
         <span class="pane-title">Original</span>
         <select id="srcLang" title="Language of the original"></select>
@@ -77,6 +77,8 @@
         <span class="file-info muted"></span>
         <button class="btn small pane-open" title="Choose the original (.docx)">Open&#8230;</button>
         <input type="file" accept=".docx" hidden>
+        <button id="btnPdf" class="btn small" type="button">PDF for pages&#8230;</button>
+        <input type="file" id="pdfFile" accept=".pdf" hidden>
       </div>
       <div id="prevSrc" class="pane-body"></div>
       <div class="pane-drop-veil" aria-hidden="true"><span>Drop the original here</span></div>
