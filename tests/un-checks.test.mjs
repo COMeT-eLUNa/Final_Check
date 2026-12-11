@@ -7,6 +7,7 @@
 import { suite, check, finish } from './lib/harness.mjs';
 import { findSymbols, symbolOfUrl, findDates, romanNumerals, runUnChecks, fillGaps, untranslatedPart, contentsParts, linkSpans, nameBeforeRef, joinTableRows, joinedModel, placeOnCell, reconcileContainers } from '../modules/final-check/un-checks.js';
 import { alignModels } from '../modules/final-check/align.js';
+import { signsOf } from '../modules/final-check/checks.js';
 import { _hyperlinkFieldUrl } from '../modules/final-check/docx-model.js';
 import { listFromRows } from '../app/reflists.js';
 import { builtinCountryList } from '../app/countries.js';
@@ -190,6 +191,17 @@ check('World War II is not a reference', run(model(['since World War II']), mode
   check('finding placed on the cell of its span', pl.paraId === 5 && tgt.paras[5].text.slice(pl.spans[0].start, pl.spans[0].end) === '2017', JSON.stringify(pl));
   check('whole-paragraph finding on the longest cell', placeOnCell(tgt, joins, 'tgt', 6, null).paraId === 7);
   check('other paragraphs untouched', placeOnCell(tgt, joins, 'tgt', 1, null).paraId === 1);
+}
+
+// ---- Empty paragraphs do not shift the alignment; the forms of a tick are one sign ----
+{
+  const src = model(['Letter', '(Signed) Jelena Plamenac', 'Coordinator', '', '(Signed) Georg Kerschischnig', 'Expert', '', '(Signed) Ilyas Oussedik', 'Expert', '', 'Final report of the Panel of Experts']);
+  const tgt = model(['Carta', '(Firmado) Jelena Plamenac', 'Coordinadora', '(Firmado) Georg Kerschischnig', 'Experto', '(Firmado) Ilyas Oussedik', 'Experto', 'Informe final del Grupo de Expertos']);
+  const al = alignModels(src, tgt);
+  check('names paired with names despite the empty lines', al.srcToTgt.get(4) === 3 && al.srcToTgt.get(7) === 5 && al.srcToTgt.get(10) === 7, JSON.stringify([...al.srcToTgt]));
+  check('empty paragraphs left alone', al.srcToTgt.get(3) === null);
+  const t = signsOf('a \u221a b \u2714 c \u2713');
+  check('tick forms counted as one sign', t.size === 1 && t.get('\u2713').length === 3);
 }
 
 finish();

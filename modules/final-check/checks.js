@@ -790,14 +790,19 @@ export const CHECK_STAGES = [
 const _SIGN_RE = /[\u00b1\u00d7\u00f7\u2190-\u21ff\u2200-\u2211\u2213-\u22ff\u2300-\u23ff\u2610-\u2612\u2639\u263a\u2713-\u2718\u2751\u2756\u2794\u27a2\u25a0\u25a1\u25c6\u25ca\u25cf\u25fb\uf020-\uf0ff]/g;
 
 /** The signs of a text: character -> [{ start, end }]. */
+const _SIGN_SAME = { '\u2714': '\u2713', '\u221a': '\u2713', '\u2705': '\u2713', '\u2611': '\u2713',
+  '\u2718': '\u2717', '\u2716': '\u2717', '\u274c': '\u2717', '\u2715': '\u2717', '\u2612': '\u2717' };
 export function signsOf(text) {
   const out = new Map();
   const t = String(text || '');
   _SIGN_RE.lastIndex = 0;
   let m;
   while ((m = _SIGN_RE.exec(t))) {
-    if (!out.has(m[0])) out.set(m[0], []);
-    out.get(m[0]).push({ start: m.index, end: m.index + 1 });
+    // Final_Check: the forms of a tick (and of a cross) are one sign: an Arabic original ticks a table with
+    // "\u221a", the Spanish with "\u2714" (S/2024/914: 98 cards).
+    const k = _SIGN_SAME[m[0]] || m[0];
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push({ start: m.index, end: m.index + 1 });
   }
   return out;
 }

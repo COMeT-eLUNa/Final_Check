@@ -423,10 +423,25 @@ export function alignModels(src, tgt) {
   };
   const srcBody = bodyOf(src);
   const tgtBody = bodyOf(tgt);
-  for (const mv of alignSequences(srcBody, tgtBody)) {
-    record(mv.srcIdx !== null ? srcBody[mv.srcIdx] : null,
-           mv.tgtIdx !== null ? tgtBody[mv.tgtIdx] : null,
-           mv.score);
+  // Final_Check: EMPTY paragraphs are left out of the DP and paired afterwards, in order, between the paragraphs
+  // with text paired around them. They carry nothing to align on, and one side's spacing (an empty paragraph
+  // between every signature of the cover letter of an Arabic original, none in the Spanish) made the DP pair
+  // every name with the empty line before it; the shift ran through the whole report.
+  const filled = (p) => !!(p.text || '').trim();
+  const sFull = srcBody.filter(filled), tFull = tgtBody.filter(filled);
+  const sAt = new Map(srcBody.map((p, i) => [p.id, i])), tAt = new Map(tgtBody.map((p, i) => [p.id, i]));
+  const fences = [[-1, -1]];
+  for (const mv of alignSequences(sFull, tFull)) {
+    const sp = mv.srcIdx !== null ? sFull[mv.srcIdx] : null, tp = mv.tgtIdx !== null ? tFull[mv.tgtIdx] : null;
+    record(sp, tp, mv.score);
+    if (sp && tp) fences.push([sAt.get(sp.id), tAt.get(tp.id)]);
+  }
+  fences.push([srcBody.length, tgtBody.length]);
+  for (let k = 1; k < fences.length; k++) {
+    const se = [], te = [];
+    for (let i = fences[k - 1][0] + 1; i < fences[k][0]; i++) if (!filled(srcBody[i])) se.push(srcBody[i]);
+    for (let j = fences[k - 1][1] + 1; j < fences[k][1]; j++) if (!filled(tgtBody[j])) te.push(tgtBody[j]);
+    for (let x = 0; x < Math.max(se.length, te.length); x++) record(se[x] || null, te[x] || null, se[x] && te[x] ? 0.9 : 0);
   }
   // One paragraph on one side, several on the other: give the pieces their
   // counterpart back. Run in both directions, because either document can be
