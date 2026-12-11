@@ -1080,6 +1080,162 @@ export function reconcileContainers(src, tgt, alignment) {
   return n;
 }
 
+/**
+ * A TABLE ON ONE SIDE ONLY that lays out, one ROW per paragraph, what the other side writes as plain paragraphs:
+ * "Recommendation 6.<tab>To consider ..." in the original, a row "Recomendaci\u00f3n 6." | "Examinar ..." in the
+ * translation (S/2024/914). The alignment paired the label cell with the paragraph and left the text cell alone
+ * (an "omitted sentence" and a "paragraph with no counterpart" for every recommendation). Here the cells of a
+ * row are read as ONE paragraph (joined by a tab) and aligned again with the paragraphs around: the label cell
+ * keeps the one-to-one pair, every cell of the row points to the paragraph. Only tables with no counterpart and
+ * at least two rows of several cells; only when it pairs more of the table than before. Returns the joins:
+ * [{ side: 'src' | 'tgt' (where the table is), ids: [paragraph ids of the row's cells, in order], other }].
+ */
+export function joinTableRows(src, tgt, alignment) {
+  const joins = [];
+  const none = (v) => v === null || v === undefined;
+  for (const tp of (alignment.tablePairs || [])) {
+    const side = tp.srcTable && !tp.tgtTable ? 'src' : (!tp.srcTable && tp.tgtTable ? 'tgt' : null);
+    if (!side) continue;
+    const table = side === 'src' ? tp.srcTable : tp.tgtTable;
+    const B = side === 'src' ? src : tgt, A = side === 'src' ? tgt : src;
+    const bToA = side === 'src' ? alignment.srcToTgt : alignment.tgtToSrc;
+    const aToB = side === 'src' ? alignment.tgtToSrc : alignment.srcToTgt;
+    const filled = (id) => !!(B.paras[id] && (B.paras[id].text || '').trim());
+    const items = [], tableIds = new Set();
+    let wide = 0;
+    for (const row of table.rows) {
+      const firsts = [], rest = [];
+      for (const c of row) {
+        for (const id of c.paraIds) tableIds.add(id);
+        const ids = c.paraIds.filter(filled);
+        if (ids.length) { firsts.push(ids[0]); rest.push(...ids.slice(1)); }
+      }
+      if (!firsts.length) continue;
+      if (firsts.length > 1) wide++;
+      items.push({ id: firsts[0], ids: firsts, text: firsts.map(id => B.paras[id].text.trim()).join('\t'), isHeading: false, listLabel: null });
+      for (const id of rest) items.push({ id, ids: [id], text: B.paras[id].text, isHeading: B.paras[id].isHeading, listLabel: B.paras[id].listLabel });
+    }
+    if (wide < 2) continue;
+    const aList = A.paras.filter(p => p.loc.area === 'body' && none(p.loc.table) && none(p.loc.tb) && (p.text || '').trim());
+    const aPos = new Map(aList.map((p, i) => [p.id, i]));
+    let lo = Infinity, hi = -1;
+    for (const id of tableIds) {
+      const a = bToA.get(id);
+      if (!none(a) && aPos.has(a)) { lo = Math.min(lo, aPos.get(a)); hi = Math.max(hi, aPos.get(a)); }
+    }
+    if (hi < 0) continue;
+    const lone = (p) => none(aToB.get(p.id));
+    for (let k = 0; k < 10 && lo > 0 && lone(aList[lo - 1]); k++) lo--;
+    for (let k = 0; k < 10 && hi < aList.length - 1 && lone(aList[hi + 1]); k++) hi++;
+    // A table whose cells were paired far and wide (the alignment lost its way elsewhere): left as it is.
+    if (hi - lo > 2 * items.length + 10) continue;
+    // Every paragraph between the first and the last one paired into the table: one paired there with the
+    // lead-in before the table, or with an empty paragraph, was the alignment losing its way.
+    const span = aList.slice(lo, hi + 1);
+    const spanIds = new Set(span.map(p => p.id));
+    // The paragraphs just before and after the table on its side ("El Grupo formula las siguientes
+    // recomendaciones:") go into the sequence too, when they are alone or paired within the range.
+    const bList = B.paras.filter(p => p.loc.area === 'body' && none(p.loc.table) && none(p.loc.tb) && (p.text || '').trim());
+    const tMin = Math.min(...tableIds), tMax = Math.max(...tableIds);
+    const near = (p) => none(bToA.get(p.id)) || spanIds.has(bToA.get(p.id));
+    const pre = [], post = [];
+    for (let k = bList.length - 1; k >= 0 && pre.length < 10; k--) {
+      if (bList[k].id > tMin) continue;
+      if (!near(bList[k])) break;
+      pre.unshift(bList[k]);
+    }
+    for (let k = 0; k < bList.length && post.length < 10; k++) {
+      if (bList[k].id < tMax) continue;
+      if (!near(bList[k])) break;
+      post.push(bList[k]);
+    }
+    const one = (p) => ({ id: p.id, ids: [p.id], text: p.text, isHeading: p.isHeading, listLabel: p.listLabel });
+    items.unshift(...pre.map(one));
+    items.push(...post.map(one));
+    // A paragraph of the span paired with one of text outside the table and its neighbours keeps its pair.
+    const seq = new Set(pre.concat(post).map(p => p.id));
+    const range = span.filter(p => {
+      const b = aToB.get(p.id);
+      return none(b) || tableIds.has(b) || seq.has(b) || !(B.paras[b] && (B.paras[b].text || '').trim());
+    });
+    const inRange = new Set(range.map(p => p.id));
+    const moves = (side === 'src' ? alignSequences(items, range) : alignSequences(range, items))
+      .filter(m => !none(m.srcIdx) && !none(m.tgtIdx))
+      .map(m => side === 'src' ? { item: items[m.srcIdx], a: range[m.tgtIdx] } : { item: items[m.tgtIdx], a: range[m.srcIdx] });
+    const covered = moves.reduce((n, m) => n + m.item.ids.filter(id => tableIds.has(id)).length, 0);
+    let before = 0;
+    for (const id of tableIds) if (inRange.has(bToA.get(id))) before++;
+    if (covered <= before) continue;
+    const old = new Map(range.map(p => [p.id, aToB.get(p.id)]));
+    for (const p of range) {
+      const b = aToB.get(p.id);
+      if (!none(b) && bToA.get(b) === p.id) bToA.set(b, null);
+      aToB.set(p.id, null);
+    }
+    for (const id of tableIds) if (inRange.has(bToA.get(id))) bToA.set(id, null);
+    for (const m of moves) {
+      aToB.set(m.a.id, m.item.id);
+      for (const id of m.item.ids) bToA.set(id, m.a.id);
+      if (m.item.ids.length > 1) joins.push({ side, ids: m.item.ids.slice(), other: m.a.id });
+    }
+    // A paragraph paired outside the table before and left alone now gets its pair back, if that one is free.
+    for (const p of range) {
+      const b = old.get(p.id);
+      if (none(aToB.get(p.id)) && !none(b) && !tableIds.has(b) && none(bToA.get(b))) { aToB.set(p.id, b); bToA.set(b, p.id); }
+    }
+  }
+  return joins;
+}
+
+/**
+ * The model the checks read for one side: each joined row of joinTableRows is ONE paragraph, its cells' texts and
+ * runs one after another with a tab between, in the place of its first cell. The model itself is not changed.
+ */
+export function joinedModel(model, joins, side) {
+  const mine = (joins || []).filter(j => j.side === side);
+  if (!mine.length) return model;
+  const paras = model.paras.slice();
+  for (const j of mine) {
+    const parts = j.ids.map(id => model.paras[id]);
+    const runs = [];
+    parts.forEach((p, k) => {
+      const rs = p.runs || [];
+      if (k) runs.push(Object.assign({}, rs[0] || {}, { t: '\t', fnRef: null, enRef: null, cmRef: null, link: null, img: null, cmRanges: null }));
+      runs.push(...rs);
+    });
+    paras[j.ids[0]] = Object.assign({}, parts[0], {
+      text: parts.map(p => p.text || '').join('\t'), runs,
+      fnRefs: [].concat(...parts.map(p => p.fnRefs || [])), enRefs: [].concat(...parts.map(p => p.enRefs || []))
+    });
+  }
+  return Object.assign({}, model, { paras });
+}
+
+/**
+ * Where a finding on a joined row is shown: the cell its first span falls in (spans moved to that cell's text), or
+ * the longest cell when it marks the whole paragraph. Returns { paraId, spans }.
+ */
+export function placeOnCell(model, joins, side, paraId, spans) {
+  const j = (joins || []).find(x => x.side === side && x.ids[0] === paraId);
+  if (!j) return { paraId, spans };
+  const texts = j.ids.map(id => (model.paras[id] && model.paras[id].text) || '');
+  if (spans && spans.length) {
+    let off = 0;
+    for (let k = 0; k < texts.length; k++) {
+      const end = off + texts[k].length;
+      if (spans[0].start < end || k === texts.length - 1) {
+        const mine = spans.filter(s => s.start >= off && s.start < end + 1)
+          .map(s => Object.assign({}, s, { start: s.start - off, end: Math.min(s.end, end) - off }));
+        return { paraId: j.ids[k], spans: mine };
+      }
+      off = end + 1;
+    }
+  }
+  let best = 0;
+  texts.forEach((t, k) => { if (t.trim().length > texts[best].trim().length) best = k; });
+  return { paraId: j.ids[best], spans };
+}
+
 /** The tables of a model used only for layout: every paragraph with text paired to one OUTSIDE a table. */
 /**
  * Pairs the paragraphs the alignment left alone on BOTH sides in the same gap: between two aligned
@@ -1164,8 +1320,15 @@ export function untranslatedPart(src, tgt, alignment) {
   const len = pairs.length - best, same = pairs.slice(best).filter(x => x.same).length;
   if (len < 15 || same / len < 0.8 || best < pairs.length * 0.05) return null;   // too short, or the whole document
   // From just after the last paragraph that is translated (headings such as "Anexo 1" are translated).
-  const sFrom = best > 0 ? sPos.get(pairs[best - 1].sp.id) + 1 : sPos.get(pairs[best].sp.id);
-  const tFrom = best > 0 ? tPos.get(pairs[best - 1].tp.id) + 1 : tPos.get(pairs[best].tp.id);
+  // Past every paragraph paired with the last translated one (the cells of a row read as one paragraph,
+  // joinTableRows).
+  const past = (ord, pos, map, own, other) => {
+    let m = pos.get(own);
+    for (const p of ord) if (map.get(p.id) === other) m = Math.max(m, pos.get(p.id));
+    return m + 1;
+  };
+  const sFrom = best > 0 ? past(sOrd, sPos, alignment.srcToTgt, pairs[best - 1].sp.id, pairs[best - 1].tp.id) : sPos.get(pairs[best].sp.id);
+  const tFrom = best > 0 ? past(tOrd, tPos, alignment.tgtToSrc, pairs[best - 1].tp.id, pairs[best - 1].sp.id) : tPos.get(pairs[best].tp.id);
   const srcIds = new Set(sOrd.slice(sFrom).map(p => p.id)), tgtIds = new Set(tOrd.slice(tFrom).map(p => p.id));
   const addNotes = (model, ids) => {
     const called = new Set();

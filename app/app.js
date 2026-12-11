@@ -15,7 +15,7 @@ import { alignModels } from '../modules/final-check/align.js';
 import { runChecksStaged } from '../modules/final-check/checks.js';
 import { maskHiddenText } from '../modules/final-check/hidden-text.js';
 import { renderPreview } from '../modules/final-check/preview-renderer.js';
-import { runUnChecksStaged, inventory, locator, reconcileContainers, fillGaps, untranslatedPart, layoutTables, inRunningHeaderFooter, contentsParts } from '../modules/final-check/un-checks.js';
+import { runUnChecksStaged, inventory, locator, reconcileContainers, fillGaps, untranslatedPart, layoutTables, inRunningHeaderFooter, contentsParts, joinTableRows, joinedModel, placeOnCell } from '../modules/final-check/un-checks.js';
 import { SOURCE_LANGS, DEFAULT_SOURCE_LANG, detectSourceLang, langInfo } from '../modules/final-check/source-lang.js';
 import { CHECKS, GROUPS, AUDIT_CHECKS } from './check-catalog.js';
 import { loadLists, saveLists, listFromFile } from './reflists.js';
@@ -317,6 +317,9 @@ async function runAnalysis() {
     const alignment = alignModels(src, tgt);
     // The same text in a table on one side and in plain paragraphs on the other is layout, not an omission.
     reconcileContainers(src, tgt, alignment);
+    // A table on one side that holds, row by row, the paragraphs of the other ("Recommendation 6.<tab>text" against
+    // a row "Recomendacion 6." | "text"): each row is checked as one paragraph.
+    const joins = joinTableRows(src, tgt, alignment);
     fillGaps(src, tgt, alignment);
     state.alignment = alignment;
     // The contents (table of contents, list of annexes) are left out of the checks: their page numbers differ by
@@ -326,13 +329,19 @@ async function runAnalysis() {
     const checked = { ...alignment, srcToTgt: new Map(alignment.srcToTgt), tgtToSrc: new Map(alignment.tgtToSrc) };
     for (const id of toc.src.paraIds) checked.srcToTgt.delete(id);
     for (const id of toc.tgt.paraIds) checked.tgtToSrc.delete(id);
+    for (const j of joins) for (const id of j.ids.slice(1)) (j.side === 'src' ? checked.srcToTgt : checked.tgtToSrc).delete(id);
+    const srcC = joinedModel(src, joins, 'src'), tgtC = joinedModel(tgt, joins, 'tgt');
     const issues = [];
-    for (const gen of [runChecksStaged(src, tgt, checked, opts), runUnChecksStaged(src, tgt, checked, opts)]) {
+    for (const gen of [runChecksStaged(srcC, tgtC, checked, opts), runUnChecksStaged(srcC, tgtC, checked, opts)]) {
       let r;
       while (!(r = gen.next()).done) {
         if (r.value && r.value.label) { setStatus('Checking: ' + r.value.label + '\u2026'); await _frame(); }
       }
       issues.push(...(r.value || []));
+    }
+    for (const i of issues) {
+      const s = placeOnCell(src, joins, 'src', i.srcParaId, i.srcSpans), t = placeOnCell(tgt, joins, 'tgt', i.tgtParaId, i.tgtSpans);
+      i.srcParaId = s.paraId; i.srcSpans = s.spans; i.tgtParaId = t.paraId; i.tgtSpans = t.spans;
     }
     // Only the checks switched on (checks.js reports some groups together), and nothing about the running
     // page headers and footers (page numbers, job stamps): only the title page's masthead is checked there.

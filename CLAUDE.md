@@ -33,7 +33,7 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
   (FR/RU/ZH/AR originals: figures, labels, untranslated words, lengths) and `modules/final-check/un-checks.js`
   (docsymbols, symlinks, masthead, romans, ordsigns, reflists, sequence, inventory, locator,
   `reconcileContainers` for layout tables).
-- Analysis: `maskHiddenText` -> `alignModels` -> `reconcileContainers` -> `fillGaps` -> `runChecksStaged` (COMeT) +
+- Analysis: `maskHiddenText` -> `alignModels` -> `reconcileContainers` -> `joinTableRows` -> `fillGaps` -> `runChecksStaged` (COMeT) +
   `runUnChecksStaged` (new) -> filters (disabled checks, running headers/footers, layout tables).
 - Not ported (they depend on COMeT's transformations): `formatting`, `fmtlists`.
 
@@ -42,6 +42,6 @@ Every change to a copied file carries a `Final_Check:` comment. When one would h
 too, tell the user. Candidates so far: numbering counters per abstract list with lvlOverride/startOverride
 (docx-model.js), HYPERLINK fields read as links (docx-model.js `_hyperlinkFieldUrl`), the small-number style judged
 by the original (checks.js `_sourceFigures`), volumes/actions as reference words (number-format-es.js), sales numbers
-in the run-together rule, labels ignored by the consistency check, `fillGaps`, `untranslatedPart`, `contentsParts`, `linkSpans` (un-checks.js), tables paired by DP and rows grouped by vMerge, a cell of one paragraph against several (align.js), characters typed in Symbol/Wingdings read as their signs (docx-model.js), the codes/times/billions/coordinates/goal numbers left out of the number format (checks.js), `effectiveLength`, `toEnNumerals`, `foreignLabel`, `reconcileContainers`, ignoring running
+in the run-together rule, labels ignored by the consistency check, `fillGaps`, `untranslatedPart`, `contentsParts`, `linkSpans`, `joinTableRows` (un-checks.js), tables paired by DP and rows grouped by vMerge, a cell of one paragraph against several (align.js), characters typed in Symbol/Wingdings read as their signs (docx-model.js), the codes/times/billions/coordinates/goal numbers left out of the number format (checks.js), `effectiveLength`, `toEnNumerals`, `foreignLabel`, `reconcileContainers`, ignoring running
 headers/footers, the new checks in un-checks.js. Loading JSZip uses `import.meta.url` instead of
 `chrome.runtime.getURL` (docx-model.js, export-verify.js): do NOT carry that back.
