@@ -42,7 +42,7 @@
  */
 
 import { imageCensus } from './export-verify.js';
-import { symElText } from './sym-chars.js';
+import { symElText, symText } from './sym-chars.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -386,6 +386,19 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
           if (st && st.rPr && st.rPr.vanish) props.vanish = true;
         }
       }
+      // Final_Check: a character TYPED in a symbol font (a run in Wingdings whose w:t is "\u00fc", or the U+F0FC
+      // Word writes for the same glyph) is the sign that font draws, the same as a <w:sym>: the tick of one
+      // side and the "\u00fc" of the other were reported as different symbols. One character for one, so the
+      // offsets stay the same.
+      let symFontName = '';
+      if (ownRPr) for (const c of ownRPr.childNodes) {
+        if (c.nodeType === 1 && c.localName === 'rFonts') { symFontName = (_attr(c, 'ascii') || _attr(c, 'hAnsi') || '').trim(); break; }
+      }
+      const symFont = /^(?:symbol|wingdings)$/i.test(symFontName) ? symFontName : '';
+      const typedSym = (t) => symFont ? t.replace(/[\u0020-\u00ff\uf020-\uf0ff]/g, ch => {
+        const out = symText(symFont, ch.charCodeAt(0).toString(16));
+        return out && out.length === 1 && !/[\uf000-\uf0ff]/.test(out) ? out : ch;   // a sign the table knows
+      }) : t;
       let buf = '';
       const mk = (extra) => ({
         t: '', b: !!props.b, i: !!props.i, u: !!props.u,
@@ -407,7 +420,7 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
         if (rc.nodeType !== 1) continue;
         const rln = rc.localName;
         if (rln === 't') {
-          buf += rc.textContent || '';
+          buf += typedSym(rc.textContent || '');
         } else if (rln === 'tab') {
           buf += '\t';
         } else if (rln === 'br') {

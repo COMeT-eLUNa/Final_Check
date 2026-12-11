@@ -5,7 +5,7 @@
  */
 
 import { suite, check, finish } from './lib/harness.mjs';
-import { findSymbols, symbolOfUrl, findDates, romanNumerals, runUnChecks, fillGaps } from '../modules/final-check/un-checks.js';
+import { findSymbols, symbolOfUrl, findDates, romanNumerals, runUnChecks, fillGaps, untranslatedPart, contentsParts, linkSpans } from '../modules/final-check/un-checks.js';
 import { _hyperlinkFieldUrl } from '../modules/final-check/docx-model.js';
 import { listFromRows } from '../app/reflists.js';
 
@@ -112,6 +112,33 @@ check('World War II is not a reference', run(model(['since World War II']), mode
   al.srcToTgt.set(1, null); al.tgtToSrc.set(1, null);
   const n = fillGaps(src, tgt, al);
   check('lone heading paired by its neighbours', n === 1 && al.srcToTgt.get(1) === 1, String(n));
+}
+
+// ---- A part left untranslated (annexes in the language of submission) ----
+{
+  const en = [], es = [];
+  for (let i = 0; i < 30; i++) { en.push('The Council decided on item number ' + i + ' today.'); es.push('El Consejo decidio sobre el tema numero ' + i + ' hoy.'); }
+  for (let i = 0; i < 25; i++) { en.push((i + 1) + '.\tAnnexed text that stays in English, line ' + i + '.'); es.push('Annexed text that stays in English, line ' + i + '.'); }
+  const part = untranslatedPart(model(en), model(es), identity(55));
+  check('untranslated part found (typed label on one side only)', part && part.count === 25 && part.srcFirst === 30, JSON.stringify(part && { c: part.count, f: part.srcFirst }));
+  const none = untranslatedPart(model(en.slice(0, 30)), model(es.slice(0, 30)), identity(30));
+  check('no untranslated part in a translated document', none === null);
+}
+
+// ---- Contents (table of contents) ----
+{
+  const m = model(['Contents', 'Introduction\t3', 'Background\t5', 'Findings\t9', 'First paragraph of the text.']);
+  const c = contentsParts(m);
+  check('contents lines found', c.paraIds.has(1) && c.paraIds.has(3) && !c.paraIds.has(4), JSON.stringify([...c.paraIds]));
+  const two = contentsParts(model(['See paragraph\t3', 'Text.']));
+  check('one line ending in a number is not a contents list', two.paraIds.size === 0);
+}
+
+// ---- Links one by one ----
+{
+  const p = { runs: [{ t: 'S/2022/427', link: 'u1' }, { t: ', para. 30 (see ' }, { t: 'S/2022/427', link: 'u1' }, { t: ')' }] };
+  const l = linkSpans(p);
+  check('same address twice = two links', l.length === 2 && l[0].text === 'S/2022/427' && l[1].start === 26, JSON.stringify(l));
 }
 
 finish();

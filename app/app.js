@@ -15,7 +15,7 @@ import { alignModels } from '../modules/final-check/align.js';
 import { runChecksStaged } from '../modules/final-check/checks.js';
 import { maskHiddenText } from '../modules/final-check/hidden-text.js';
 import { renderPreview } from '../modules/final-check/preview-renderer.js';
-import { runUnChecksStaged, inventory, locator, reconcileContainers, fillGaps, layoutTables, inRunningHeaderFooter } from '../modules/final-check/un-checks.js';
+import { runUnChecksStaged, inventory, locator, reconcileContainers, fillGaps, untranslatedPart, layoutTables, inRunningHeaderFooter, contentsParts } from '../modules/final-check/un-checks.js';
 import { SOURCE_LANGS, DEFAULT_SOURCE_LANG, detectSourceLang, langInfo } from '../modules/final-check/source-lang.js';
 import { CHECKS, GROUPS, AUDIT_CHECKS } from './check-catalog.js';
 import { loadLists, saveLists, listFromFile } from './reflists.js';
@@ -272,8 +272,15 @@ async function runAnalysis() {
     reconcileContainers(src, tgt, alignment);
     fillGaps(src, tgt, alignment);
     state.alignment = alignment;
+    // The contents (table of contents, list of annexes) are left out of the checks: their page numbers differ by
+    // nature, and their titles, paired with the headings they repeat, made the consistency check report every
+    // heading. The previews keep the whole alignment.
+    const toc = { src: contentsParts(src), tgt: contentsParts(tgt) };
+    const checked = { ...alignment, srcToTgt: new Map(alignment.srcToTgt), tgtToSrc: new Map(alignment.tgtToSrc) };
+    for (const id of toc.src.paraIds) checked.srcToTgt.delete(id);
+    for (const id of toc.tgt.paraIds) checked.tgtToSrc.delete(id);
     const issues = [];
-    for (const gen of [runChecksStaged(src, tgt, alignment, opts), runUnChecksStaged(src, tgt, alignment, opts)]) {
+    for (const gen of [runChecksStaged(src, tgt, checked, opts), runUnChecksStaged(src, tgt, checked, opts)]) {
       let r;
       while (!(r = gen.next()).done) {
         if (r.value && r.value.label) { setStatus('Checking: ' + r.value.label + '\u2026'); await _frame(); }
@@ -283,11 +290,31 @@ async function runAnalysis() {
     // Only the checks switched on (checks.js reports some groups together), and nothing about the running
     // page headers and footers (page numbers, job stamps): only the title page's masthead is checked there.
     const lay = { src: layoutTables(src, tgt, alignment.srcToTgt), tgt: layoutTables(tgt, src, alignment.tgtToSrc) };
+    const nTables = (m, l, c) => m.tables.filter(t => l.indexOf(t.idx) === -1 && c.tables.indexOf(t.idx) === -1).length;
     const kept = issues.filter(i => st[i.check] !== false && CHECKS[i.check] &&
       !inRunningHeaderFooter(src, i.srcParaId) && !inRunningHeaderFooter(tgt, i.tgtParaId) &&
+      !toc.src.paraIds.has(i.srcParaId) && !toc.tgt.paraIds.has(i.tgtParaId) &&
       !(i.check === 'tables' && /^Different number of tables/.test(i.title || '') &&
-        src.tables.length - lay.src.length === tgt.tables.length - lay.tgt.length));
-    state.findings = buildRows(kept, src, tgt);
+        nTables(src, lay.src, toc.src) === nTables(tgt, lay.tgt, toc.tgt)));
+    // A part left in the original's language (annexes "in the language of submission"): not checked,
+    // one finding says where it starts.
+    const part = untranslatedPart(src, tgt, alignment);
+    state.untranslated = part;
+    let final = kept;
+    if (part) {
+      final = kept.filter(i => !(part.srcIds.has(i.srcParaId) || part.tgtIds.has(i.tgtParaId)) &&
+        !((i.srcParaId === null || i.srcParaId === undefined) && (i.tgtParaId === null || i.tgtParaId === undefined) && /^Different number of/.test(i.title || '')));
+      if (st.untranslated !== false) {
+        const first = part.srcFirst !== null ? (src.paras[part.srcFirst].text || '').trim().slice(0, 60) : '';
+        final.push({ check: 'untranslated', severity: 'warn',
+          title: 'Not translated from here on: ' + part.count + ' paragraph(s) left in ' + langInfo(state.srcLang).name,
+          message: 'From "' + first + '" to the end, the translation reproduces the original' +
+            (part.noted ? ', as its note says (annexes circulated in the language of submission).' : '. If it is not meant to be so (annexes circulated in the language of submission), it was left untranslated.') +
+            ' That part is not checked; the counts of the Inventory include it.',
+          srcParaId: part.srcFirst, tgtParaId: part.tgtFirst, srcSpans: null, tgtSpans: null, excerpt: '' });
+      }
+    }
+    state.findings = buildRows(final, src, tgt);
     state.inventory = inventory(src, tgt, alignment);
     renderFindings();
     renderInventory();
