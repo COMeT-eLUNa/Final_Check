@@ -233,10 +233,28 @@ function _sameDoc(a, b) {
   return (b.indexOf(a + '(') === 0) || (a.indexOf(b + '(') === 0);
 }
 
+/**
+ * The links of a paragraph one by one: runs next to each other with the same address are one link, and the
+ * same address cited twice is two (paragraphLinks joins them by address, which read "S/2022/427S/2022/427").
+ */
+export function linkSpans(para) {
+  const out = [];
+  let pos = 0, cur = null;
+  for (const r of (para && para.runs) || []) {
+    const t = r.t || '';
+    if (r.link && t) {
+      if (cur && cur.url === r.link && cur.end === pos) { cur.text += t; cur.end = pos + t.length; }
+      else { cur = { url: r.link, text: t, start: pos, end: pos + t.length }; out.push(cur); }
+    } else if (t) cur = null;
+    pos += t.length;
+  }
+  return out;
+}
+
 function _checkSymLinks(src, tgt, alignment, add, opts) {
   const check = (model, side) => {
     for (const p of model.paras) {
-      for (const l of paragraphLinks(p)) {
+      for (const l of linkSpans(p)) {
         const u = symbolOfUrl(l.url);
         if (!u) continue;
         // The symbol the link text cites: a whole symbol, or else the number ("resolution 54/27").
@@ -612,6 +630,10 @@ function _checkRomans(src, tgt, alignment, add) {
       if (i !== -1) { bag.splice(i, 1); continue; }
       if (new RegExp('(?<![\\p{L}])' + r.text + '(?![\\p{L}])', 'u').test(near)) continue;
       if (/\b(?:War|Guerra)\b/i.test(sp.text.slice(Math.max(0, r.start - 6), r.start))) continue;
+      // Letters BEFORE a name ("MV Victory", "MT Aristo": motor vessel, motor tanker), not after a reference
+      // word ("Annex IV", "Part II Report"): an abbreviation, not a numeral.
+      if (r.text.length >= 2 && /^[ \u00a0]+\p{Lu}[\p{L}\d]/u.test(sp.text.slice(r.end)) &&
+          !/\p{Lu}[\p{L}.]*[ \u00a0]+$/u.test(sp.text.slice(Math.max(0, r.start - 30), r.start))) continue;
       add({ check: 'romans', severity: 'warn',
         title: 'Roman numeral missing: "' + r.text + '"',
         message: 'The original writes the Roman numeral "' + r.text + '" (' + r.value + ') and the aligned paragraph of the translation does not have it. Check the reference (article, annex, chapter, part...).',
@@ -804,7 +826,7 @@ function _seqLabel(p) {
   return { kind: fl.kind, value: fl.value, text: fl.raw };
 }
 
-const _SEQ_NAME = { roman: 'Section', section: 'Subsection', arabic: 'Paragraph', sub: 'Subparagraph', subsub: 'Sub-subparagraph' };
+const _SEQ_NAME = { roman: 'Section', section: 'Subsection', arabic: 'Paragraph', arabicH: 'Numbered heading', sub: 'Subparagraph', subsub: 'Sub-subparagraph' };
 
 function _checkSequenceOf(model, side, alignment, add, mirror) {
   const last = {};
@@ -815,10 +837,24 @@ function _checkSequenceOf(model, side, alignment, add, mirror) {
     if (!p || !(p.text || '').trim()) continue;
     const l = _seqLabel(p);
     if (!l) continue;
+    // Final_Check: a single C, D, I, L, M, V or X is a Roman numeral or a section letter: it is the one
+    // that continues ("C." after "B.", "V" after "IV"); alone, "I" is Roman and the others letters.
+    if (l.kind === 'roman' && /^[CDILMVX]$/.test(l.text.replace(/[().\s]/g, ''))) {
+      const ch = l.text.replace(/[().\s]/g, '');
+      const sec = last.section && last.section.length ? last.section[last.section.length - 1].value : null;
+      const rom = last.roman && last.roman.length ? last.roman[last.roman.length - 1].value : null;
+      const asLetter = ch.charCodeAt(0) - 64;
+      if (sec !== null && sec + 1 === asLetter) { l.kind = 'section'; l.value = asLetter; }
+      else if (rom !== null && rom + 1 === l.value) { /* Roman */ }
+      else if (ch !== 'I') { l.kind = 'section'; l.value = asLetter; }
+    }
+    // Final_Check: numbered SUB-HEADINGS ("\t1.\tRegional dynamics", a label typed after a tab, or a Word
+    // heading) are numbered apart from the paragraphs ("28.") and start again under each section.
+    if (l.kind === 'arabic' && (p.isHeading || (!(p.listPrefix || '').trim() && /^[ \t\u00a0]+\d/.test(p.text || '')))) l.kind = 'arabicH';
     // A bare "1." after a "c)" etc. is a new list: subparagraph letters run under a paragraph.
-    if (l.kind === 'roman') reset('section', 'sub', 'subsub');
-    else if (l.kind === 'section') reset('sub', 'subsub');
-    else if (l.kind === 'arabic') reset('sub', 'subsub');
+    if (l.kind === 'roman') reset('section', 'arabicH', 'sub', 'subsub');
+    else if (l.kind === 'section') reset('arabicH', 'sub', 'subsub');
+    else if (l.kind === 'arabic' || l.kind === 'arabicH') reset('sub', 'subsub');
     else if (l.kind === 'sub') reset('subsub');
     // Final_Check: each kind keeps a STACK of runs. A "1." opens a new run (an annex, or a list nested in
     // the numbered paragraphs: "7. ... objectives: 1. ... 5." then "8."); a label that continues an EARLIER
@@ -979,6 +1015,67 @@ export function fillGaps(src, tgt, alignment) {
   return n;
 }
 
+/**
+ * The PART OF THE TRANSLATION LEFT IN THE ORIGINAL'S LANGUAGE, at its end: Security Council panel reports
+ * circulate their annexes "in the language of submission only" ("Los anexos se distribuyen ... en el idioma en
+ * que fueron presentados"). Found as the longest END of the document where at least 80% of the aligned
+ * paragraphs (3 words or more) are the same text on both sides, 15 of them at least. Returns null, or
+ * { srcIds, tgtIds (Sets: body paragraphs from there on, tables and text boxes included, and the notes they
+ * call), srcFirst, tgtFirst, count, noted (the translation says so in a note) }.
+ */
+export function untranslatedPart(src, tgt, alignment) {
+  const order = (model) => {
+    const out = [];
+    for (const b of (model.blocks || [])) {
+      if (b.type === 'p') out.push(model.paras[b.paraId]);
+      else if (b.type === 'table' && model.tables[b.tIdx]) for (const r of model.tables[b.tIdx].rows) for (const c of r) for (const id of c.paraIds) out.push(model.paras[id]);
+      else if (b.type === 'textbox') for (const id of (b.paraIds || [])) out.push(model.paras[id]);
+    }
+    return out.filter(p => p && p.loc.area === 'body');
+  };
+  // A typed label ("1.<tab>") on one side and Word's own numbering on the other is the same paragraph.
+  const norm = (t) => String(t || '').replace(/^[\s\u00a0]*(?:\(?[0-9A-Za-z]{1,4}[.)]|[\u2022\u2013\u2014-])[ \t\u00a0]+/, '')
+    .replace(/[\s\u00a0\u202f]+/g, ' ').trim();
+  const words = (t) => (String(t || '').match(/[\p{L}\p{N}]+/gu) || []).length;
+  const sOrd = order(src), tOrd = order(tgt);
+  const sPos = new Map(sOrd.map((p, i) => [p.id, i])), tPos = new Map(tOrd.map((p, i) => [p.id, i]));
+  const pairs = [];
+  for (const sp of sOrd) {
+    const tId = alignment.srcToTgt.get(sp.id);
+    if (tId === null || tId === undefined || !tPos.has(tId) || words(sp.text) < 3) continue;
+    const tp = tgt.paras[tId];
+    pairs.push({ sp, tp, same: norm(sp.text) === norm(tp.text) });
+  }
+  if (pairs.length < 20) return null;
+  // The END that is most clearly the same text: each identical pair counts +1, each translated one -4, and
+  // the start is where that sum is highest (a translated document with a few identical lines -- symbols,
+  // names -- never gets there).
+  let sum = 0, bestSum = 0, best = -1;
+  for (let k = pairs.length - 1; k >= 0; k--) {
+    sum += pairs[k].same ? 1 : -4;
+    if (sum > bestSum && pairs[k].same) { bestSum = sum; best = k; }
+  }
+  if (best < 0) return null;
+  const len = pairs.length - best, same = pairs.slice(best).filter(x => x.same).length;
+  if (len < 15 || same / len < 0.8 || best < pairs.length * 0.05) return null;   // too short, or the whole document
+  // From just after the last paragraph that is translated (headings such as "Anexo 1" are translated).
+  const sFrom = best > 0 ? sPos.get(pairs[best - 1].sp.id) + 1 : sPos.get(pairs[best].sp.id);
+  const tFrom = best > 0 ? tPos.get(pairs[best - 1].tp.id) + 1 : tPos.get(pairs[best].tp.id);
+  const srcIds = new Set(sOrd.slice(sFrom).map(p => p.id)), tgtIds = new Set(tOrd.slice(tFrom).map(p => p.id));
+  const addNotes = (model, ids) => {
+    const called = new Set();
+    for (const id of ids) for (const r of (model.paras[id].runs || [])) { if (r.fnRef) called.add('f' + r.fnRef); if (r.enRef) called.add('e' + r.enRef); }
+    for (const fn of (model.footnotes || [])) if (called.has('f' + fn.id)) for (const id of fn.paraIds) ids.add(id);
+    for (const en of (model.endnotes || [])) if (called.has('e' + en.id)) for (const id of en.paraIds) ids.add(id);
+  };
+  addNotes(src, srcIds); addNotes(tgt, tgtIds);
+  const noted = tgt.paras.some(p => /idioma en (?:el )?que (?:fueron|se|han sido) presentad|sin revisi\u00f3n editorial|idioma original/i.test(p.text || ''));
+  // The finding points at the first paragraph with text.
+  const firstFull = (ord, from) => { for (let i = from; i < ord.length; i++) if ((ord[i].text || '').trim()) return ord[i].id; return ord[from] ? ord[from].id : null; };
+  return { srcIds, tgtIds, srcFirst: firstFull(sOrd, sFrom), tgtFirst: firstFull(tOrd, tFrom),
+    count: len, noted };
+}
+
 export function layoutTables(model, other, map) {
   const out = [];
   for (const t of model.tables) {
@@ -1000,6 +1097,47 @@ export function inRunningHeaderFooter(model, pid) {
   if (p.loc.area !== 'header' && p.loc.area !== 'footer') return false;
   const mast = titlePage(model).headerIds;
   return mast.indexOf(pid) === -1;
+}
+
+/**
+ * The CONTENTS of a document (its table of contents and lists of annexes): a table whose rows end in a page
+ * number, or a run of at least three paragraphs ending in a tab and a page number. Their page numbers differ
+ * between the files by nature and their titles repeat the headings, which are checked where they stand, so
+ * nothing is reported there. Returns { paraIds: Set, tables: [table index] }.
+ */
+export function contentsParts(model) {
+  const paraIds = new Set(), tables = [];
+  const PAGE = /^(?:page|p\u00e1gina|pages?|\u0441\u0442\u0440\.?|\u0441\u0442\u0440\u0430\u043d\u0438\u0446\u0430|\u9875\u6b21|\u9801\u6b21|\u0627\u0644\u0635\u0641\u062d\u0629)$/i;
+  const txt = (id) => ((model.paras[id] && model.paras[id].text) || '').trim();
+  for (const t of model.tables) {
+    const rows = t.rows.map(r => r.map(c => c.paraIds.map(txt).join(' ').trim())).filter(r => r.some(Boolean));
+    if (!rows.length) continue;
+    const head = rows.some(r => r.some(x => PAGE.test(x)));
+    const paged = rows.filter(r => { const f = r.filter(Boolean); return f.length >= 2 && /^\d{1,4}$/.test(f[f.length - 1]); }).length;
+    if ((head && paged >= 1) || (paged >= 3 && paged >= rows.length * 0.6) || (paged >= 1 && paged === rows.length && rows.length <= 2 && _afterContents(model, t))) {
+      tables.push(t.idx);
+      for (const r of t.rows) for (const c of r) for (const id of c.paraIds) paraIds.add(id);
+    }
+  }
+  const body = model.paras.filter(p => p.loc.area === 'body' && (p.loc.table === null || p.loc.table === undefined));
+  const ends = (p) => /\t[ .\u2026\u00b7]*\d{1,4}\s*$/.test(p.text || '');
+  for (let i = 0; i < body.length;) {
+    if (!ends(body[i])) { i++; continue; }
+    let j = i;
+    while (j < body.length && (ends(body[j]) || (!(body[j].text || '').trim()) || (j + 1 < body.length && ends(body[j + 1]) && (body[j].text || '').length < 160))) j++;
+    const run = body.slice(i, j);
+    if (run.filter(ends).length >= 3) for (const p of run) paraIds.add(p.id);
+    i = j;
+  }
+  return { paraIds, tables };
+}
+
+// A one-row table right after a contents table (Word splits the contents in two: "Anexos* ... 55").
+function _afterContents(model, t) {
+  const prev = model.tables[t.idx - 1];
+  if (!prev) return false;
+  const PAGE = /^(?:page|p\u00e1gina|pages?)$/i;
+  return prev.rows.some(r => r.some(c => c.paraIds.some(id => PAGE.test(((model.paras[id] && model.paras[id].text) || '').trim()))));
 }
 
 // ------------------------------------------------------------------

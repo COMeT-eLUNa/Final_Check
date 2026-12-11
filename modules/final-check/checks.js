@@ -1414,6 +1414,8 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         if (sf.start < markerLen) continue;   // list number, not content
         if (_isSkippableNumber(sf)) continue; // 0..10 often written out in ES
         if (_numberCovered(sf, neighborhood)) continue;
+        // Final_Check: a long number glued into an address on the other side ("status/1812827604816151007").
+        if (/^\d{7,}$/.test(String(sf.raw || '')) && tgtText.indexOf(sf.raw) !== -1) continue;
 
         // Softer verdict when the number exists somewhere else in the target
         // (the sentence may have moved further than one paragraph).
@@ -1486,6 +1488,26 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       const srcSpans = Array.isArray(res.sourceHighlights) && res.sourceHighlights.length ? res.sourceHighlights : null;
       const badText = tgtSpans ? tText.slice(tgtSpans[0].start, tgtSpans[0].end).trim() : '';
 
+      // Final_Check: a run of digits the ORIGINAL also writes without separators is a code, not a quantity (an
+      // IMO number "9889930", a model "Rafnar 1100", a serial number): an English quantity would be grouped
+      // ("2,706"). And a time the translation follows with "horas" ("entre las 17.15 y las 18.00 horas").
+      if (tgtSpans && tgtSpans.length === 1) {
+        const bounded = (t) => new RegExp('(?<![\\d.,])' + badText.replace(/[.]/g, '\\.') + '(?![\\d]|[.,]\\d)').test(t);
+        if (/^\d{4,}$/.test(badText) && bounded(sText)) continue;
+        if (/^(?:[01]?\d|2[0-3])[.:][0-5]\d$/.test(badText) && bounded(sText) &&
+            /^[^;]{0,40}\bhoras?\b/i.test(tText.slice(tgtSpans[0].end))) continue;
+        // "$3.180 billion" is "3.180 millones de d\u00f3lares": the decimal point of the billions is the
+        // thousands point of the millions, the same figure.
+        // A target or a goal ("Objetivo de Desarrollo Sostenible 16.8", "meta 3.4"), a reference, not a decimal.
+        if (/^\d{1,2}\.\d{1,2}[a-z]?$/.test(badText) && bounded(sText) &&
+            /\b(?:objetivos?|metas?|goals?|targets?)\b[^.;\d]{0,32}$/i.test(tText.slice(Math.max(0, tgtSpans[0].start - 48), tgtSpans[0].start))) continue;
+        // Seconds of a coordinate ("32\u00b018'40.43\"N").
+        if (/^\d+\.\d+$/.test(badText) && /^[ \u00a0]?["\u201c\u201d\u2033]/.test(tText.slice(tgtSpans[0].end)) && bounded(sText)) continue;
+        if (/^\d{1,3}\.\d{3}$/.test(badText) && /^[ \u00a0]*mill(?:ones|\u00f3n)\b/i.test(tText.slice(tgtSpans[0].end))) {
+          const m = new RegExp('(?<![\\d.,])' + badText.replace('.', '\\.') + '[ \\u00a0]*(?:billions?|bn)\\b', 'i');
+          if (m.test(sText)) continue;
+        }
+      }
       // A reference written differently is not a "non-Spanish format" problem,
       // so it carries its own explanation inside the same check.
       const isRef = /^Reference written differently/.test(res.message);
@@ -1752,7 +1774,12 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       // (a) The translation IS the source. Short texts are excluded on
       // purpose: a proper name, an acronym, a heading like "Total" or a
       // reference are identical on both sides and always will be.
-      if (sText === tText && _wordCount(tText) >= 5) {
+      // Final_Check: nor an address, nor a NAME ("B. Abd Al-Rahman Salim Ibrahim Al-Milad (LYi.026)"): every
+      // word of it capitalised but for particles.
+      const idBare = tText.replace(/^(?:\(?[0-9A-Za-z]{1,4}[.)])\s+/, '');
+      const nameLike = !/(?:^|[\s(])(?![Aa]l\b|[Bb]in\b|[Bb]en\b|[Dd][aeiu]?\b|[Dd]el\b|[Vv]an\b|[Vv]on\b|[Ll]a\b|[Ee]l\b|[Aa]nd\b|[Oo]f\b)\p{Ll}/u.test(idBare.replace(/\([^)]*\)/g, ' '));
+      const addressLike = /^(?:(?:https?:\/\/|www\.)\S+|\S+@\S+\.\S+)\.?$/i.test(idBare);
+      if (sText === tText && _wordCount(tText) >= 5 && !nameLike && !addressLike) {
         add({
           check: 'untranslated',
           severity: 'error',
@@ -1899,12 +1926,16 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         { open: '\u00ab', close: '\u00bb', what: 'angle quotation marks (\u00ab \u00bb)' },
         { open: '\u201c', close: '\u201d', what: 'curly quotation marks' }
       ]) {
-        const sBal = _countOutside(sp.text || '', q.open, []) === _countOutside(sp.text || '', q.close, []);
+        // Final_Check: a mark right after a figure is the seconds or inches sign ("32\u00b006\u201918\u201dN"),
+        // not a quotation mark (same length, so the offsets hold).
+        const secs = (t) => String(t || '').replace(/(\d[ \u00a0]?)[\u201c\u201d]/g, '$1\u2033');
+        const sTxt = secs(sp.text), tTxt = secs(tp.text);
+        const sBal = _countOutside(sTxt, q.open, []) === _countOutside(sTxt, q.close, []);
         if (!sBal) continue;                     // the source itself runs on
-        const tOpen = _countOutside(tp.text || '', q.open, []);
-        const tClose = _countOutside(tp.text || '', q.close, []);
+        const tOpen = _countOutside(tTxt, q.open, []);
+        const tClose = _countOutside(tTxt, q.close, []);
         if (tOpen === tClose) continue;
-        const um = _unpairedMarks(tp.text || '', q.open, q.close, null);
+        const um = _unpairedMarks(tTxt, q.open, q.close, null);
         const qSpans = um.opens.concat(um.closes);
         add({
           check: 'brackets',

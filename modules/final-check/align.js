@@ -434,12 +434,18 @@ export function alignModels(src, tgt) {
   _reconcileSplits(srcBody, tgtBody, srcToTgt, tgtToSrc);
   _reconcileSplits(tgtBody, srcBody, tgtToSrc, srcToTgt);
 
-  // 2. Tables: pair by document order, ROWS by DP, cells by coordinates.
+  // 2. Tables: ROWS by DP, cells by coordinates.
+  // Final_Check: TABLES by DP too, over their text (figures, symbols and names are the anchors), no longer by
+  // document order: one table more on one side (a contents table split in two) shifted every table after it.
   const tablePairs = [];
-  const tMax = Math.max(src.tables.length, tgt.tables.length);
-  for (let t = 0; t < tMax; t++) {
-    const st = src.tables[t] || null;
-    const tt = tgt.tables[t] || null;
+  const tSig = (model) => { const rs = _rowSignature(model); return (t) => ({ id: -1, text: t.rows.map(r => rs(r).text).join(' || ').slice(0, 3000), isHeading: false, listLabel: null }); };
+  const tMoves = (src.tables.length && tgt.tables.length)
+    ? alignSequences(src.tables.map(tSig(src)), tgt.tables.map(tSig(tgt)))
+    : src.tables.map((_, i) => ({ srcIdx: i, tgtIdx: null })).concat(tgt.tables.map((_, i) => ({ srcIdx: null, tgtIdx: i })));
+  for (const tm of tMoves) {
+    const st = tm.srcIdx !== null && tm.srcIdx !== undefined ? src.tables[tm.srcIdx] : null;
+    const tt = tm.tgtIdx !== null && tm.tgtIdx !== undefined ? tgt.tables[tm.tgtIdx] : null;
+    if (!st && !tt) continue;
     const tablePair = { srcTable: st, tgtTable: tt, rowPairs: [] };
     tablePairs.push(tablePair);
     if (!st || !tt) {
@@ -464,30 +470,81 @@ export function alignModels(src, tgt) {
     // the row's cell texts: the figures of a budget table are identical on both
     // sides, so they act as strong anchors and the asymmetry stays where it
     // really is.
+    // Final_Check: the same row can be ONE row on one side, its cells holding two paragraphs each ("Belgium" /
+    // "Euroclear Bank SA/NV"), and TWO rows on the other, the first cell merged down (vMerge). Rows are then
+    // grouped (a row whose first cell continues the merge belongs to the row above) and the groups aligned,
+    // when that brings the two tables closer.
+    const groupsOf = (t) => {
+      const out = [];
+      t.rows.forEach((row, i) => {
+        const c0 = row[0];
+        if (out.length && c0 && c0.vMerge === 'cont') out[out.length - 1].push(i); else out.push([i]);
+      });
+      return out;
+    };
+    const sG = groupsOf(st), tG = groupsOf(tt);
+    const grouped = (sG.length !== st.rows.length || tG.length !== tt.rows.length) &&
+      Math.abs(sG.length - tG.length) < Math.abs(st.rows.length - tt.rows.length);
+    const pairCells = (sParas, tParas) => {
+      if (sParas.length === tParas.length) {
+        // Same cell coordinates + same paragraph count: the STRUCTURE is the
+        // alignment. Content similarity is irrelevant here (a cell whose only
+        // content is a translated acronym must still pair with its cell).
+        for (let k = 0; k < sParas.length; k++) record(sParas[k], tParas[k], 1);
+        return;
+      }
+      // Final_Check: a cell written as SEVERAL paragraphs on one side and ONE on the other ("Ilyushin
+      // IL-76TD" / "[EX-76005]" / "[0063471147]" against "Ilyushin IL-76TD [EX-76005] [0063471147]") is
+      // the same text laid out differently: every paragraph of the first goes to that one.
+      const full = (list) => list.filter(p => (p.text || '').trim());
+      const sF = full(sParas), tF = full(tParas);
+      const sE = sParas.filter(p => !sF.includes(p)), tE = tParas.filter(p => !tF.includes(p));
+      const empties = () => {   // empty paragraphs: with the other side's empty ones, in order
+        for (let k = 0; k < Math.max(sE.length, tE.length); k++) record(sE[k] || null, tE[k] || null, sE[k] && tE[k] ? 1 : 0);
+      };
+      if (sF.length === tF.length && sF.length) {
+        for (let k = 0; k < sF.length; k++) record(sF[k], tF[k], 1);
+        empties();
+      } else if ((sF.length === 1 && tF.length > 1) || (tF.length === 1 && sF.length > 1)) {
+        empties();
+        if (sF.length === 1) { for (const tp of tF) tgtToSrc.set(tp.id, sF[0].id); record(sF[0], tF[0], 1); }
+        else { for (const sp of sF) record(sp, tF[0], 1); }
+      } else {
+        for (const mv of alignSequences(sParas, tParas)) {
+          record(mv.srcIdx !== null ? sParas[mv.srcIdx] : null,
+                 mv.tgtIdx !== null ? tParas[mv.tgtIdx] : null,
+                 mv.score);
+        }
+      }
+    };
+    const pairRows = (sRows, tRows) => {   // row indexes of one group each
+      const cMax = Math.max(0, ...sRows.map(r => st.rows[r].length), ...tRows.map(r => tt.rows[r].length));
+      for (let c = 0; c < cMax; c++) {
+        const sParas = sRows.flatMap(r => st.rows[r][c] ? st.rows[r][c].paraIds.map(id => src.paras[id]) : []);
+        const tParas = tRows.flatMap(r => tt.rows[r][c] ? tt.rows[r][c].paraIds.map(id => tgt.paras[id]) : []);
+        pairCells(sParas, tParas);
+      }
+    };
+    if (grouped) {
+      const gSig = (model, t) => { const rs = _rowSignature(model); return (g) => ({ id: -1, text: g.map(r => rs(t.rows[r]).text).filter(Boolean).join(' | '), isHeading: false, listLabel: null }); };
+      for (const gmv of alignSequences(sG.map(gSig(src, st)), tG.map(gSig(tgt, tt)))) {
+        const sRows = gmv.srcIdx !== null ? sG[gmv.srcIdx] : [];
+        const tRows = gmv.tgtIdx !== null ? tG[gmv.tgtIdx] : [];
+        const n = Math.max(sRows.length, tRows.length);
+        for (let k = 0; k < n; k++) {
+          tablePair.rowPairs.push({
+            srcRow: sRows.length ? sRows[Math.min(k, sRows.length - 1)] : null,
+            tgtRow: tRows.length ? tRows[Math.min(k, tRows.length - 1)] : null,
+            score: gmv.score });
+        }
+        pairRows(sRows, tRows);
+      }
+      continue;
+    }
     for (const rmv of alignSequences(st.rows.map(_rowSignature(src)),
                                      tt.rows.map(_rowSignature(tgt)))) {
       tablePair.rowPairs.push({ srcRow: rmv.srcIdx, tgtRow: rmv.tgtIdx, score: rmv.score });
-      const sRow = rmv.srcIdx !== null ? st.rows[rmv.srcIdx] : [];
-      const tRow = rmv.tgtIdx !== null ? tt.rows[rmv.tgtIdx] : [];
-      const cMax = Math.max(sRow.length, tRow.length);
-      for (let c = 0; c < cMax; c++) {
-        const sCell = sRow[c] || null;
-        const tCell = tRow[c] || null;
-        const sParas = sCell ? sCell.paraIds.map(id => src.paras[id]) : [];
-        const tParas = tCell ? tCell.paraIds.map(id => tgt.paras[id]) : [];
-        if (sParas.length === tParas.length) {
-          // Same cell coordinates + same paragraph count: the STRUCTURE is the
-          // alignment. Content similarity is irrelevant here (a cell whose only
-          // content is a translated acronym must still pair with its cell).
-          for (let k = 0; k < sParas.length; k++) record(sParas[k], tParas[k], 1);
-        } else {
-          for (const mv of alignSequences(sParas, tParas)) {
-            record(mv.srcIdx !== null ? sParas[mv.srcIdx] : null,
-                   mv.tgtIdx !== null ? tParas[mv.tgtIdx] : null,
-                   mv.score);
-          }
-        }
-      }
+      pairRows(rmv.srcIdx !== null ? [rmv.srcIdx] : [], rmv.tgtIdx !== null ? [rmv.tgtIdx] : []);
     }
   }
 
