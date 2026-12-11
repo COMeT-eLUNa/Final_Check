@@ -548,7 +548,7 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
 }
 
 /** Final_Check: the address of a HYPERLINK field code ("HYPERLINK \"https://...\" \o \"tip\"", or "\l \"bookmark\""), or null. */
-function _hyperlinkFieldUrl(code) {
+export function _hyperlinkFieldUrl(code) { // Final_Check: exported for the tests
   const m = /^\s*HYPERLINK\b(.*)$/i.exec(code || '');
   if (!m) return null;
   const rest = m[1];

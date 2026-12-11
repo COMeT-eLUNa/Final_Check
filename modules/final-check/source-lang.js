@@ -59,7 +59,7 @@ export function detectSourceLang(text) {
   if (ara / total > 0.3) return 'ar';
   if (cyr / total > 0.3) return 'ru';
   const fr = _count(_FR_HINT_RE, t), en = _count(_EN_HINT_RE, t);
-  if (fr > en * 1.5 && fr >= 10) return 'fr';
+  if (fr > en * 1.5 && fr >= 6) return 'fr';
   return 'en';
 }
 
