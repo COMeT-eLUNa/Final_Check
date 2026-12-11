@@ -1118,15 +1118,21 @@ export function joinTableRows(src, tgt, alignment) {
     if (wide < 2) continue;
     const aList = A.paras.filter(p => p.loc.area === 'body' && none(p.loc.table) && none(p.loc.tb) && (p.text || '').trim());
     const aPos = new Map(aList.map((p, i) => [p.id, i]));
+    // Where the table's cells were paired, around the middle one: a cell paired far away (a lone paragraph of
+    // another section) does not stretch the stretch.
+    const at = [];
+    for (const id of tableIds) { const a = bToA.get(id); if (!none(a) && aPos.has(a)) at.push(aPos.get(a)); }
+    if (!at.length) continue;
+    at.sort((x, y) => x - y);
+    const mid = at[at.length >> 1], reach = items.length + 10;
     let lo = Infinity, hi = -1;
-    for (const id of tableIds) {
-      const a = bToA.get(id);
-      if (!none(a) && aPos.has(a)) { lo = Math.min(lo, aPos.get(a)); hi = Math.max(hi, aPos.get(a)); }
-    }
-    if (hi < 0) continue;
+    for (const x of at) if (Math.abs(x - mid) <= reach) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
     const lone = (p) => none(aToB.get(p.id));
-    for (let k = 0; k < 10 && lo > 0 && lone(aList[lo - 1]); k++) lo--;
-    for (let k = 0; k < 10 && hi < aList.length - 1 && lone(aList[hi + 1]); k++) hi++;
+    // Outwards over paragraphs left alone, or paired ACROSS the table (before it on one side, after it on the other).
+    const tMin = Math.min(...tableIds), tMax = Math.max(...tableIds);
+    const across = (p, after) => !lone(p) && (after ? aToB.get(p.id) < tMin : aToB.get(p.id) > tMax);
+    for (let k = 0; k < 10 && lo > 0 && (lone(aList[lo - 1]) || across(aList[lo - 1], false)); k++) lo--;
+    for (let k = 0; k < 10 && hi < aList.length - 1 && (lone(aList[hi + 1]) || across(aList[hi + 1], true)); k++) hi++;
     // A table whose cells were paired far and wide (the alignment lost its way elsewhere): left as it is.
     if (hi - lo > 2 * items.length + 10) continue;
     // Every paragraph between the first and the last one paired into the table: one paired there with the
@@ -1136,7 +1142,6 @@ export function joinTableRows(src, tgt, alignment) {
     // The paragraphs just before and after the table on its side ("El Grupo formula las siguientes
     // recomendaciones:") go into the sequence too, when they are alone or paired within the range.
     const bList = B.paras.filter(p => p.loc.area === 'body' && none(p.loc.table) && none(p.loc.tb) && (p.text || '').trim());
-    const tMin = Math.min(...tableIds), tMax = Math.max(...tableIds);
     const near = (p) => none(bToA.get(p.id)) || spanIds.has(bToA.get(p.id));
     const pre = [], post = [];
     for (let k = bList.length - 1; k >= 0 && pre.length < 10; k--) {
@@ -1152,11 +1157,16 @@ export function joinTableRows(src, tgt, alignment) {
     const one = (p) => ({ id: p.id, ids: [p.id], text: p.text, isHeading: p.isHeading, listLabel: p.listLabel });
     items.unshift(...pre.map(one));
     items.push(...post.map(one));
-    // A paragraph of the span paired with one of text outside the table and its neighbours keeps its pair.
+    // A paragraph of the span paired with one of text outside the table and its neighbours keeps its pair, when
+    // the pair is a good one.
     const seq = new Set(pre.concat(post).map(p => p.id));
+    const scores = alignment.pairScores || new Map();
     const range = span.filter(p => {
       const b = aToB.get(p.id);
-      return none(b) || tableIds.has(b) || seq.has(b) || !(B.paras[b] && (B.paras[b].text || '').trim());
+      if (none(b) || tableIds.has(b) || seq.has(b) || !(B.paras[b] && (B.paras[b].text || '').trim())) return true;
+      if (aPos.get(p.id) < mid ? b > tMax : b < tMin) return true;
+      const sc = scores.get(side === 'tgt' ? p.id : b);
+      return typeof sc === 'number' && sc < 0.45;
     });
     const inRange = new Set(range.map(p => p.id));
     const moves = (side === 'src' ? alignSequences(items, range) : alignSequences(range, items))
@@ -1175,7 +1185,11 @@ export function joinTableRows(src, tgt, alignment) {
     for (const id of tableIds) if (inRange.has(bToA.get(id))) bToA.set(id, null);
     for (const m of moves) {
       aToB.set(m.a.id, m.item.id);
-      for (const id of m.item.ids) bToA.set(id, m.a.id);
+      for (const id of m.item.ids) {
+        const was = bToA.get(id);
+        if (!none(was) && !inRange.has(was) && aToB.get(was) === id) aToB.set(was, null);
+        bToA.set(id, m.a.id);
+      }
       if (m.item.ids.length > 1) joins.push({ side, ids: m.item.ids.slice(), other: m.a.id });
     }
     // A paragraph paired outside the table before and left alone now gets its pair back, if that one is free.
