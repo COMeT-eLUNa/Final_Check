@@ -583,6 +583,7 @@ function auditSections() {
   return [
     { name: 'Document symbols and links (S/..., A/..., E/...)', rows: active.filter(r => r.check === 'docsymbols' || r.check === 'symlinks') },
     { name: 'Title page: masthead and corner notation', rows: active.filter(r => r.check === 'masthead') },
+    { name: 'Names on sanctions lists', rows: active.filter(r => r.check === 'sanctions') },
     { name: 'Monetary amounts', rows: active.filter(r => isNum(r) && (r.check === 'currency' || _MONEY_RE.test(paraText(r)))) },
     { name: 'Casualty counts', rows: active.filter(r => isNum(r) && _CASUALTY_RE.test(paraText(r))) },
     { name: 'All figures', rows: active.filter(r => isNum(r)) },

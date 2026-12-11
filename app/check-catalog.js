@@ -51,6 +51,8 @@ export const CHECKS = {
     tip: 'A sign of the original (\u2265, \u2264, \u00b1, \u2260, \u2248, arrows, ticks, crosses and boxes, including the ones inserted in Word with Insert > Symbol) that the translation does not have as many times, or one the translation has and the original does not: "\u2265 5" written "\u2264 5", or a sign lost when the sentence was rewritten. One card per paragraph, with every sign that differs. Bullets, the degree, per cent and currency signs are left to the other checks.' },
   reflists: { label: 'Reference lists', category: 'Names',
     tip: 'The lists loaded under Reference lists (country names, programme items, titles...): a term of the original must come out in the aligned paragraph as the Spanish form the list gives, and a form the list marks as wrong is reported wherever it is in the translation. Matching ignores capitals; accents count.' },
+  sanctions: { label: 'Sanctions list names', category: 'Names',
+    tip: 'A person or entity of a United Nations sanctions list, named with its reference number (LYi.026, QDe.159...): the reference must be in the aligned paragraph of the translation, and, for an English or French original, the name exactly as the original writes it, since the spelling of the list is not translated.' },
   untranslated: { label: 'Untranslated text', category: 'Untranslated text',
     tip: 'Text left in English. Two things: a target paragraph that is WORD FOR WORD the source (five words or more, so a name, an acronym or a reference is never reported), and a Spanish paragraph carrying three or more English function words that cannot be Spanish (the, and, of, which, shall...). Text inside quotation marks is not counted, so a quoted English title does not trip it.' },
   doubled: { label: 'Doubled words', category: 'Text',
@@ -69,10 +71,10 @@ export const GROUPS = [
   { name: 'Figures, dates and numbering', checks: ['numbers', 'numformat', 'currency', 'numstyle', 'dates', 'ordsigns', 'romans', 'sequence', 'anchors', 'subsections'] },
   { name: 'Structure', checks: ['paragraphs', 'sentences', 'footnotes', 'tables', 'listorder'] },
   { name: 'Symbols, links and title page', checks: ['docsymbols', 'symlinks', 'masthead', 'hyperlinks', 'symbols'] },
-  { name: 'Names and reference lists', checks: ['reflists'] },
+  { name: 'Names and reference lists', checks: ['reflists', 'sanctions'] },
   { name: 'Text of the translation', checks: ['untranslated', 'doubled', 'brackets', 'spacing'] },
   { name: 'Consistency', checks: ['samesrc', 'sametgt'] }
 ];
 
 /** Checks whose findings go into the symbol + number audit log. */
-export const AUDIT_CHECKS = ['numbers', 'numformat', 'currency', 'docsymbols', 'symlinks', 'masthead', 'romans', 'ordsigns'];
+export const AUDIT_CHECKS = ['numbers', 'numformat', 'currency', 'docsymbols', 'symlinks', 'masthead', 'romans', 'ordsigns', 'sanctions'];
