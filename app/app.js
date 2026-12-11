@@ -1,0 +1,763 @@
+/**
+ * app.js - Final Check (stand-alone app): loads an original (English by default; French, Russian, Chinese or
+ * Arabic) and its Spanish translation, runs the checks and reports every finding in a table.
+ *
+ * It only CHECKS: nothing is ever written into the files. Corrections are made by hand, outside the app.
+ *
+ * The engine is COMeT's Final Check (modules/final-check, core, services), plus the checks of
+ * modules/final-check/un-checks.js. Everything runs in this browser; no file leaves it.
+ *
+ * ASCII ONLY: non-ASCII characters are written as \uXXXX escapes.
+ */
+
+import { parseDocxModel } from '../modules/final-check/docx-model.js';
+import { alignModels } from '../modules/final-check/align.js';
+import { runChecksStaged } from '../modules/final-check/checks.js';
+import { maskHiddenText } from '../modules/final-check/hidden-text.js';
+import { renderPreview } from '../modules/final-check/preview-renderer.js';
+import { runUnChecksStaged, inventory, locator, reconcileContainers, layoutTables, inRunningHeaderFooter } from '../modules/final-check/un-checks.js';
+import { SOURCE_LANGS, DEFAULT_SOURCE_LANG, detectSourceLang, langInfo } from '../modules/final-check/source-lang.js';
+import { CHECKS, GROUPS, AUDIT_CHECKS } from './check-catalog.js';
+import { loadLists, saveLists, listFromFile } from './reflists.js';
+import { exportExcel, exportHtml } from './export.js';
+import { APP_VERSION } from './version.js';
+
+const $ = (id) => document.getElementById(id);
+const CHECKS_KEY = 'fc_checks';
+
+const state = {
+  srcLang: DEFAULT_SOURCE_LANG,
+  src: null, tgt: null,           // parsed models
+  srcFile: null, tgtFile: null,
+  alignment: null,
+  findings: [],                   // rows shown in the table
+  inventory: [],
+  dismissed: new Set(),
+  lists: [],
+  running: false,
+  selected: null
+};
+
+// ------------------------------------------------------------------
+// Checks panel
+// ------------------------------------------------------------------
+
+function _checkState() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(CHECKS_KEY) || '{}') || {}; } catch (_) { saved = {}; }
+  const out = {};
+  for (const id of Object.keys(CHECKS)) out[id] = saved[id] !== false;
+  return out;
+}
+
+function _saveCheckState(st) { localStorage.setItem(CHECKS_KEY, JSON.stringify(st)); }
+
+function renderChecksPanel() {
+  const st = _checkState();
+  const host = $('checksBody');
+  host.textContent = '';
+  for (const g of GROUPS) {
+    const box = document.createElement('fieldset');
+    box.className = 'chk-group';
+    const lg = document.createElement('legend');
+    lg.textContent = g.name;
+    box.appendChild(lg);
+    for (const id of g.checks) {
+      const c = CHECKS[id];
+      const lab = document.createElement('label');
+      lab.className = 'chk';
+      lab.title = c.tip;
+      const inp = document.createElement('input');
+      inp.type = 'checkbox';
+      inp.checked = st[id];
+      inp.dataset.check = id;
+      inp.addEventListener('change', () => { const s = _checkState(); s[id] = inp.checked; _saveCheckState(s); updateChecksButton(); });
+      const span = document.createElement('span');
+      span.textContent = c.label;
+      const info = document.createElement('small');
+      info.textContent = c.tip;
+      lab.append(inp, span, info);
+      box.appendChild(lab);
+    }
+    host.appendChild(box);
+  }
+  updateChecksButton();
+}
+
+function updateChecksButton() {
+  const st = _checkState();
+  const on = Object.values(st).filter(Boolean).length;
+  $('btnChecks').textContent = 'Checks (' + on + '/' + Object.keys(st).length + ')';
+}
+
+function setAllChecks(value) {
+  const st = {};
+  for (const id of Object.keys(CHECKS)) st[id] = value;
+  _saveCheckState(st);
+  renderChecksPanel();
+}
+
+// ------------------------------------------------------------------
+// Reference lists panel
+// ------------------------------------------------------------------
+
+async function renderListsPanel() {
+  const host = $('listsBody');
+  host.textContent = '';
+  if (!state.lists.length) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = 'No list loaded yet.';
+    host.appendChild(p);
+  }
+  for (const l of state.lists) {
+    const row = document.createElement('div');
+    row.className = 'list-row';
+    const inp = document.createElement('input');
+    inp.type = 'checkbox';
+    inp.checked = !!l.enabled;
+    inp.title = 'Use this list';
+    inp.addEventListener('change', async () => { l.enabled = inp.checked; await saveLists(state.lists); updateListsButton(); });
+    const name = document.createElement('span');
+    name.className = 'list-name';
+    name.textContent = l.name;
+    const info = document.createElement('small');
+    const cols = (l.columns || []).map(c => c === 'src' ? 'original' : c).join(', ');
+    info.textContent = l.entries.length + ' entries \u00b7 columns: ' + cols;
+    const del = document.createElement('button');
+    del.className = 'btn small';
+    del.textContent = 'Remove';
+    del.addEventListener('click', async () => {
+      if (!confirm('Remove the list "' + l.name + '" from this browser?')) return;
+      state.lists = state.lists.filter(x => x !== l);
+      await saveLists(state.lists);
+      renderListsPanel();
+      updateListsButton();
+    });
+    row.append(inp, name, info, del);
+    host.appendChild(row);
+  }
+  updateListsButton();
+}
+
+function updateListsButton() {
+  const n = state.lists.filter(l => l.enabled).length;
+  $('btnLists').textContent = 'Reference lists' + (state.lists.length ? ' (' + n + '/' + state.lists.length + ')' : '');
+}
+
+async function addListFiles(files) {
+  for (const f of files) {
+    try {
+      const list = await listFromFile(f);
+      state.lists.push(list);
+      setStatus('List "' + list.name + '" loaded: ' + list.entries.length + ' entries.');
+    } catch (e) {
+      alert('Could not read "' + f.name + '": ' + e.message);
+    }
+  }
+  await saveLists(state.lists);
+  renderListsPanel();
+}
+
+// ------------------------------------------------------------------
+// Files
+// ------------------------------------------------------------------
+
+function setStatus(text, isError) {
+  const el = $('status');
+  el.textContent = text || '';
+  el.classList.toggle('error', !!isError);
+}
+
+function _fileInfo(model) {
+  const s = model.stats || {};
+  return (s.wordCount || 0).toLocaleString('en') + ' words \u00b7 ' + (s.nonEmptyParas || 0) + ' paragraphs \u00b7 ' +
+    (s.tableCount || 0) + ' tables \u00b7 ' + (s.footnoteCount || 0) + ' footnotes';
+}
+
+async function loadFile(side, file, parsed) {
+  if (!file) return;
+  if (!/\.docx$/i.test(file.name)) { setStatus('"' + file.name + '" is not a .docx file.', true); return; }
+  const pane = _pane(side);
+  pane.classList.add('busy');
+  setStatus('Reading ' + file.name + '\u2026');
+  try {
+    const model = parsed || await parseDocxModel(file);
+    model.fileName = file.name;
+    if (side === 'src') { state.src = model; state.srcFile = file; } else { state.tgt = model; state.tgtFile = file; }
+    pane.querySelector('.file-name').textContent = file.name;
+    pane.querySelector('.file-name').title = file.name;
+    pane.querySelector('.file-info').textContent = _fileInfo(model);
+    pane.querySelector('.pane-open').textContent = 'Replace\u2026';
+    pane.classList.add('loaded');
+    if (side === 'src') suggestLanguage(model);
+    setStatus(state.src && state.tgt ? 'Both files loaded. Click Analyze.' : 'Now load the ' + (state.src ? 'Spanish translation.' : 'original.'));
+    clearResults();
+  } catch (e) {
+    console.error(e);
+    setStatus('Could not read ' + file.name + ': ' + e.message, true);
+  } finally {
+    pane.classList.remove('busy');
+    $('btnRun').disabled = !(state.src && state.tgt);
+  }
+}
+
+/** How much a document reads like Spanish (share of frequent Spanish words). */
+function _spanishScore(model) {
+  const text = model.paras.slice(0, 300).map(p => p.text || '').join(' ').toLowerCase();
+  const words = text.match(/\p{L}+/gu) || [];
+  if (!words.length) return 0;
+  const es = new Set(['el', 'los', 'las', 'del', 'para', 'por', 'con', 'una', 'sus', 'como', 'y', 'al']);
+  return words.filter(w => es.has(w)).length / words.length;
+}
+
+function suggestLanguage(model) {
+  const text = model.paras.slice(0, 400).map(p => p.text || '').join('\n');
+  const guess = detectSourceLang(text);
+  const hint = $('langHint');
+  if (guess && guess !== state.srcLang) {
+    hint.querySelector('span').textContent = 'The original looks ' + langInfo(guess).name + ', and the language selected is ' + langInfo(state.srcLang).name + '.';
+    const b = hint.querySelector('button');
+    b.textContent = 'Use ' + langInfo(guess).name;
+    b.onclick = () => { setSourceLang(guess); hint.hidden = true; };
+    hint.hidden = false;
+  } else {
+    hint.hidden = true;
+  }
+}
+
+function setSourceLang(code) {
+  state.srcLang = code;
+  $('srcLang').value = code;
+  document.querySelectorAll('.src-lang-name').forEach(el => { el.textContent = langInfo(code).name; });
+  clearResults();
+}
+
+// ------------------------------------------------------------------
+// Analysis
+// ------------------------------------------------------------------
+
+function clearResults() {
+  state.findings = [];
+  state.inventory = [];
+  state.alignment = null;
+  state.dismissed = new Set();
+  renderFindings();
+  renderInventory();
+  renderAudit();
+  $('prevSrc').textContent = '';
+  $('prevTgt').textContent = '';
+  if (state.src) renderPreview(state.src, $('prevSrc'), new Map(), new Map(), null, {}); else renderEmptyPane('src');
+  if (state.tgt) renderPreview(state.tgt, $('prevTgt'), new Map(), new Map(), null, {}); else renderEmptyPane('tgt');
+}
+
+const _frame = () => new Promise(r => setTimeout(r, 0));
+
+async function runAnalysis() {
+  if (!state.src || !state.tgt || state.running) return;
+  const st = _checkState();
+  const opts = { ...st, srcLang: state.srcLang, refLists: state.lists };
+  if (!Object.keys(CHECKS).some(id => st[id])) { setStatus('Select at least one check.', true); return; }
+  state.running = true;
+  $('btnRun').disabled = true;
+  $('btnRun').textContent = 'Analyzing\u2026';
+  const t0 = performance.now();
+  try {
+    setStatus('Aligning the documents\u2026');
+    await _frame();
+    const src = maskHiddenText(state.src);
+    const tgt = maskHiddenText(state.tgt);
+    const alignment = alignModels(src, tgt);
+    // The same text in a table on one side and in plain paragraphs on the other is layout, not an omission.
+    reconcileContainers(src, tgt, alignment);
+    state.alignment = alignment;
+    const issues = [];
+    for (const gen of [runChecksStaged(src, tgt, alignment, opts), runUnChecksStaged(src, tgt, alignment, opts)]) {
+      let r;
+      while (!(r = gen.next()).done) {
+        if (r.value && r.value.label) { setStatus('Checking: ' + r.value.label + '\u2026'); await _frame(); }
+      }
+      issues.push(...(r.value || []));
+    }
+    // Only the checks switched on (checks.js reports some groups together), and nothing about the running
+    // page headers and footers (page numbers, job stamps): only the title page's masthead is checked there.
+    const lay = { src: layoutTables(src, tgt, alignment.srcToTgt), tgt: layoutTables(tgt, src, alignment.tgtToSrc) };
+    const kept = issues.filter(i => st[i.check] !== false && CHECKS[i.check] &&
+      !inRunningHeaderFooter(src, i.srcParaId) && !inRunningHeaderFooter(tgt, i.tgtParaId) &&
+      !(i.check === 'tables' && /^Different number of tables/.test(i.title || '') &&
+        src.tables.length - lay.src.length === tgt.tables.length - lay.tgt.length));
+    state.findings = buildRows(kept, src, tgt);
+    state.inventory = inventory(src, tgt, alignment);
+    renderFindings();
+    renderInventory();
+    renderAudit();
+    renderPreviews();
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    const err = state.findings.filter(f => f.severity === 'error').length;
+    setStatus(state.findings.length + ' finding(s), ' + err + ' error(s) \u00b7 ' + secs + ' s');
+    showTab('findings');
+  } catch (e) {
+    console.error(e);
+    setStatus('Error during the analysis: ' + e.message, true);
+  } finally {
+    state.running = false;
+    $('btnRun').disabled = false;
+    $('btnRun').textContent = 'Analyze';
+  }
+}
+
+/** The text a finding points at, on one side: the stretches it marks, or its own field, or the paragraph. */
+function _sideText(model, pid, spans, own) {
+  if (own) return own;
+  if (pid === null || pid === undefined || !model.paras[pid]) return '';
+  const text = model.paras[pid].text || '';
+  const hard = (spans || []).filter(s => !s.soft);
+  if (hard.length) {
+    const parts = hard.slice(0, 4).map(s => text.slice(Math.max(0, s.start), s.end).trim()).filter(Boolean);
+    if (parts.length) return parts.join(' \u2026 ');
+  }
+  const t = text.trim().replace(/\s+/g, ' ');
+  return t.length > 160 ? t.slice(0, 159) + '\u2026' : t;
+}
+
+function _sig(i) {
+  return [i.check, i.sigKey || i.title, i.srcParaId, i.tgtParaId].join('|');
+}
+
+function buildRows(issues, src, tgt) {
+  const locS = locator(src), locT = locator(tgt);
+  const rows = issues.map(i => ({
+    issue: i,
+    sig: _sig(i),
+    check: i.check,
+    severity: i.severity === 'error' ? 'error' : 'warn',
+    category: CHECKS[i.check] ? CHECKS[i.check].category : i.check,
+    checkLabel: CHECKS[i.check] ? CHECKS[i.check].label : i.check,
+    srcText: _sideText(src, i.srcParaId, i.srcSpans, i.srcText),
+    tgtText: _sideText(tgt, i.tgtParaId, i.tgtSpans, i.tgtText),
+    title: i.title || '',
+    // COMeT's wording, said the way this app works (it has "Dismiss", no eLUNa).
+    message: String(i.message || '').replace(/Use Ignore/g, 'Dismiss it').replace(/use Ignore/g, 'dismiss it')
+      .replace(/ introduced by the eLUNa export/g, '').replace(/ by the eLUNa export/g, ''),
+    location: i.location || locS(i.srcParaId) || locT(i.tgtParaId) || '',
+    tgtLocation: locT(i.tgtParaId) || '',
+    page: 'n/a',
+    srcParaId: i.srcParaId, tgtParaId: i.tgtParaId
+  }));
+  // Document order: by the original's paragraph (or the translation's), errors first within a paragraph.
+  const order = new Map();
+  let k = 0;
+  const walk = (model, prefix) => {
+    for (const b of (model.blocks || [])) {
+      if (b.type === 'p') order.set(prefix + b.paraId, k++);
+      else if (b.type === 'table') { const t = model.tables[b.tIdx]; if (t) for (const r of t.rows) for (const c of r) for (const id of c.paraIds) order.set(prefix + id, k++); }
+      else if (b.type === 'textbox') for (const id of (b.paraIds || [])) order.set(prefix + id, k++);
+    }
+    for (const p of model.paras) if (!order.has(prefix + p.id)) order.set(prefix + p.id, k++ + (p.loc.area === 'header' ? -1e6 : 0));
+  };
+  walk(src, 's');
+  const posOf = (r) => {
+    if (r.srcParaId !== null && r.srcParaId !== undefined) return order.get('s' + r.srcParaId) ?? 1e9;
+    if (r.tgtParaId !== null && r.tgtParaId !== undefined && state.alignment) {
+      const s = state.alignment.tgtToSrc.get(r.tgtParaId);
+      if (s !== null && s !== undefined) return order.get('s' + s) ?? 1e9;
+      return 1e9 + r.tgtParaId;
+    }
+    return -1;
+  };
+  rows.forEach(r => { r.pos = posOf(r); });
+  rows.sort((a, b) => a.pos - b.pos || (a.severity === b.severity ? 0 : a.severity === 'error' ? -1 : 1));
+  rows.forEach((r, n) => { r.n = n + 1; });
+  return rows;
+}
+
+// ------------------------------------------------------------------
+// Findings table
+// ------------------------------------------------------------------
+
+function _filters() {
+  return { sev: $('fltSev').value, cat: $('fltCat').value, q: $('fltText').value.trim().toLowerCase(), hidden: $('fltDismissed').checked };
+}
+
+function visibleRows() {
+  const f = _filters();
+  return state.findings.filter(r => {
+    if (!f.hidden && state.dismissed.has(r.sig)) return false;
+    if (f.sev && r.severity !== f.sev) return false;
+    if (f.cat && r.category !== f.cat) return false;
+    if (f.q && (r.title + ' ' + r.message + ' ' + r.srcText + ' ' + r.tgtText + ' ' + r.location).toLowerCase().indexOf(f.q) === -1) return false;
+    return true;
+  });
+}
+
+function renderCategoryFilter() {
+  const sel = $('fltCat');
+  const cur = sel.value;
+  const cats = [...new Set(state.findings.map(r => r.category))].sort();
+  sel.textContent = '';
+  const all = document.createElement('option');
+  all.value = '';
+  all.textContent = 'All categories';
+  sel.appendChild(all);
+  for (const c of cats) {
+    const o = document.createElement('option');
+    o.value = c;
+    o.textContent = c + ' (' + state.findings.filter(r => r.category === c && !state.dismissed.has(r.sig)).length + ')';
+    sel.appendChild(o);
+  }
+  sel.value = cats.indexOf(cur) !== -1 ? cur : '';
+}
+
+function renderFindings() {
+  renderCategoryFilter();
+  const tbody = $('findingsBody');
+  tbody.textContent = '';
+  const rows = visibleRows();
+  const active = state.findings.filter(r => !state.dismissed.has(r.sig));
+  $('tabFindingsCount').textContent = String(active.length);
+  $('emptyFindings').hidden = !!rows.length;
+  $('emptyFindings').textContent = state.findings.length
+    ? 'No finding matches the filters.'
+    : (state.alignment ? 'No findings: the checks found no discrepancy.' : 'Drop the original and the Spanish translation on the previews below, then click Analyze.');
+  const frag = document.createDocumentFragment();
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    tr.className = 'sev-' + r.severity + (state.dismissed.has(r.sig) ? ' dismissed' : '') + (state.selected === r ? ' selected' : '');
+    tr._row = r;
+    const td = (text, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; c.textContent = text; return c; };
+    const sev = td('', 'c-sev');
+    const dot = document.createElement('span');
+    dot.className = 'sev-dot';
+    dot.title = r.severity === 'error' ? 'Error' : 'Warning';
+    sev.appendChild(dot);
+    const issue = document.createElement('td');
+    issue.className = 'c-issue';
+    const b = document.createElement('div');
+    b.className = 'issue-title';
+    b.textContent = r.title;
+    const m = document.createElement('div');
+    m.className = 'issue-msg';
+    m.textContent = r.message;
+    issue.append(b, m);
+    const act = document.createElement('td');
+    act.className = 'c-act';
+    const x = document.createElement('button');
+    x.className = 'btn-icon';
+    x.title = state.dismissed.has(r.sig) ? 'Restore this finding' : 'Dismiss this finding (not an error); dismissed findings are left out of the export';
+    x.textContent = state.dismissed.has(r.sig) ? '\u21ba' : '\u2715';
+    x.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (state.dismissed.has(r.sig)) state.dismissed.delete(r.sig); else state.dismissed.add(r.sig);
+      renderFindings();
+      renderAudit();
+    });
+    act.appendChild(x);
+    tr.append(td(String(r.n), 'c-n'), sev, td(r.category, 'c-cat'), td(r.srcText, 'c-src'), td(r.tgtText, 'c-tgt'), issue, td(r.location, 'c-loc'), td(r.page, 'c-page'), act);
+    tr.addEventListener('click', () => selectRow(r, tr));
+    frag.appendChild(tr);
+  }
+  tbody.appendChild(frag);
+}
+
+function selectRow(r, tr) {
+  state.selected = r;
+  document.querySelectorAll('#findingsBody tr.selected').forEach(el => el.classList.remove('selected'));
+  if (tr) tr.classList.add('selected');
+  revealPara($('prevSrc'), r.srcParaId);
+  revealPara($('prevTgt'), r.tgtParaId);
+}
+
+function revealPara(host, pid) {
+  host.querySelectorAll('.fc-flash').forEach(el => el.classList.remove('fc-flash'));
+  if (pid === null || pid === undefined) return;
+  const el = host.querySelector('[data-pid="' + pid + '"]');
+  if (!el) return;
+  el.classList.add('fc-flash');
+  const box = host;
+  const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.clientHeight / 3;
+  box.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+
+// ------------------------------------------------------------------
+// Inventory and audit log
+// ------------------------------------------------------------------
+
+function renderInventory() {
+  const tbody = $('inventoryBody');
+  tbody.textContent = '';
+  const diffs = state.inventory.filter(r => r.differs).length;
+  $('tabInventoryCount').textContent = state.inventory.length ? String(diffs) : '';
+  $('emptyInventory').hidden = !!state.inventory.length;
+  for (const r of state.inventory) {
+    const tr = document.createElement('tr');
+    if (r.differs) tr.className = 'differs';
+    const td = (t, cls) => { const c = document.createElement('td'); c.textContent = t; if (cls) c.className = cls; return c; };
+    tr.append(td(r.label), td(String(r.src), 'num'), td(String(r.tgt), 'num'),
+      td(r.differs ? (r.tgt > r.src ? '+' : '') + (r.tgt - r.src) : (r.key === 'words' ? '' : '\u2713'), 'num'));
+    tbody.appendChild(tr);
+  }
+}
+
+// High-risk areas of the secondary pass: amounts of money and casualty counts.
+const _MONEY_RE = /(\$|US\$|USD|EUR|\u20ac|\u00a3|dollars?|d\u00f3lares|euros?|francs?|francos|\u0434\u043e\u043b\u043b\u0430\u0440|\u7f8e\u5143|\u062f\u0648\u0644\u0627\u0631)/i;
+const _CASUALTY_RE = /(killed|dead|deaths?|died|casualt|injur|wounded|fatalit|victims?|muert|fallec|herid|v\u00edctimas|bajas|tu\u00e9s|morts?|bless\u00e9s|\u0443\u0431\u0438\u0442|\u043f\u043e\u0433\u0438\u0431|\u0440\u0430\u043d\u0435\u043d|\u6b7b|\u4f24|\u0642\u062a\u0644|\u062c\u0631\u062d|\u0648\u0641\u0627\u0629)/i;
+
+function auditSections() {
+  const active = state.findings.filter(r => !state.dismissed.has(r.sig) && AUDIT_CHECKS.indexOf(r.check) !== -1);
+  const paraText = (r) => [state.src && r.srcParaId != null && state.src.paras[r.srcParaId] ? state.src.paras[r.srcParaId].text : '',
+    state.tgt && r.tgtParaId != null && state.tgt.paras[r.tgtParaId] ? state.tgt.paras[r.tgtParaId].text : ''].join(' ');
+  const isNum = (r) => ['numbers', 'numformat', 'currency'].indexOf(r.check) !== -1;
+  return [
+    { name: 'Document symbols and links (S/..., A/..., E/...)', rows: active.filter(r => r.check === 'docsymbols' || r.check === 'symlinks') },
+    { name: 'Title page: masthead and corner notation', rows: active.filter(r => r.check === 'masthead') },
+    { name: 'Monetary amounts', rows: active.filter(r => isNum(r) && (r.check === 'currency' || _MONEY_RE.test(paraText(r)))) },
+    { name: 'Casualty counts', rows: active.filter(r => isNum(r) && _CASUALTY_RE.test(paraText(r))) },
+    { name: 'All figures', rows: active.filter(r => isNum(r)) },
+    { name: 'Roman numerals and ordinal indicators', rows: active.filter(r => r.check === 'romans' || r.check === 'ordsigns') }
+  ];
+}
+
+function renderAudit() {
+  const host = $('auditBody');
+  host.textContent = '';
+  if (!state.alignment) { $('tabAuditCount').textContent = ''; const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'The audit log appears after the analysis.'; host.appendChild(p); return; }
+  const secs = auditSections();
+  const ids = new Set();
+  secs.forEach(s => s.rows.forEach(r => ids.add(r.sig)));
+  $('tabAuditCount').textContent = String(ids.size);
+  for (const s of secs) {
+    const h = document.createElement('h3');
+    h.textContent = s.name + ' \u2014 ' + (s.rows.length ? s.rows.length + ' exception(s)' : 'no exceptions');
+    host.appendChild(h);
+    if (!s.rows.length) continue;
+    const table = document.createElement('table');
+    table.className = 'grid audit';
+    const head = document.createElement('tr');
+    for (const t of ['#', langInfo(state.srcLang).name, 'Spanish', 'Issue', 'Location']) { const th = document.createElement('th'); th.textContent = t; head.appendChild(th); }
+    const thead = document.createElement('thead');
+    thead.appendChild(head);
+    const tb = document.createElement('tbody');
+    for (const r of s.rows) {
+      const tr = document.createElement('tr');
+      tr.className = 'sev-' + r.severity;
+      for (const t of [String(r.n), r.srcText, r.tgtText, r.title, r.location]) { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); }
+      tr.addEventListener('click', () => { showTab('findings'); const el = [...document.querySelectorAll('#findingsBody tr')].find(x => x._row === r); selectRow(r, el); if (el) el.scrollIntoView({ block: 'center' }); });
+      tb.appendChild(tr);
+    }
+    table.append(thead, tb);
+    host.appendChild(table);
+  }
+}
+
+// ------------------------------------------------------------------
+// Previews
+// ------------------------------------------------------------------
+
+function _decor(rows, side) {
+  const m = new Map();
+  for (const r of rows) {
+    const pid = side === 'src' ? r.srcParaId : r.tgtParaId;
+    if (pid === null || pid === undefined) continue;
+    const spans = (side === 'src' ? r.issue.srcSpans : r.issue.tgtSpans) || [];
+    const d = m.get(pid) || { severity: 'warn', spans: [], whole: false };
+    if (r.severity === 'error') d.severity = 'error';
+    if (spans.length) d.spans.push(...spans.map(s => ({ start: s.start, end: s.end, soft: !!s.soft })));
+    else d.whole = true;
+    m.set(pid, d);
+  }
+  for (const d of m.values()) if (d.spans.length) d.whole = false;
+  return m;
+}
+
+function renderPreviews() {
+  const rows = state.findings.filter(r => !state.dismissed.has(r.sig));
+  renderPreview(state.src, $('prevSrc'), _decor(rows, 'src'), new Map(), null, {});
+  renderPreview(state.tgt, $('prevTgt'), _decor(rows, 'tgt'), new Map(), null, {});
+}
+
+/** Clicking a paragraph in one preview shows its counterpart in the other. */
+function wirePreviewClicks() {
+  const wire = (host, other, side) => {
+    host.addEventListener('click', (ev) => {
+      const el = ev.target.closest('[data-pid]');
+      if (!el || !state.alignment) return;
+      const pid = parseInt(el.dataset.pid, 10);
+      const map = side === 'src' ? state.alignment.srcToTgt : state.alignment.tgtToSrc;
+      const to = map.get(pid);
+      revealPara(host, pid);
+      if (to !== null && to !== undefined) revealPara(other, to);
+      // The first finding of that paragraph, if any.
+      const r = state.findings.find(x => (side === 'src' ? x.srcParaId : x.tgtParaId) === pid);
+      if (r) {
+        const tr = [...document.querySelectorAll('#findingsBody tr')].find(x => x._row === r);
+        if (tr) { document.querySelectorAll('#findingsBody tr.selected').forEach(x => x.classList.remove('selected')); tr.classList.add('selected'); tr.scrollIntoView({ block: 'nearest' }); }
+      }
+    });
+  };
+  wire($('prevSrc'), $('prevTgt'), 'src');
+  wire($('prevTgt'), $('prevSrc'), 'tgt');
+}
+
+// ------------------------------------------------------------------
+// Tabs, splitter, export
+// ------------------------------------------------------------------
+
+function showTab(name) {
+  for (const t of ['findings', 'inventory', 'audit']) {
+    $('tab-' + t).classList.toggle('active', t === name);
+    $('panel-' + t).hidden = t !== name;
+  }
+  $('findingFilters').hidden = name !== 'findings';
+}
+
+function wireSplitter() {
+  const sp = $('splitter');
+  const top = $('results');
+  const saved = parseInt(localStorage.getItem('fc_split') || '', 10);
+  if (saved > 120) top.style.height = saved + 'px';
+  let y0 = 0, h0 = 0;
+  const move = (e) => { const h = Math.max(120, Math.min(window.innerHeight - 160, h0 + e.clientY - y0)); top.style.height = h + 'px'; };
+  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); localStorage.setItem('fc_split', String(top.offsetHeight)); };
+  sp.addEventListener('pointerdown', (e) => { y0 = e.clientY; h0 = top.offsetHeight; document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); e.preventDefault(); });
+}
+
+function reportData() {
+  return {
+    version: APP_VERSION,
+    srcLangName: langInfo(state.srcLang).name,
+    srcFile: state.srcFile ? state.srcFile.name : '',
+    tgtFile: state.tgtFile ? state.tgtFile.name : '',
+    date: new Date(),
+    rows: state.findings.filter(r => !state.dismissed.has(r.sig)),
+    inventory: state.inventory,
+    audit: auditSections(),
+    dismissedCount: state.findings.filter(r => state.dismissed.has(r.sig)).length
+  };
+}
+
+// ------------------------------------------------------------------
+// Start
+// ------------------------------------------------------------------
+
+const _pane = (side) => $(side === 'src' ? 'paneSrc' : 'paneTgt');
+const _docxFiles = (dt) => [...((dt && dt.files) || [])].filter(f => /\.docx$/i.test(f.name));
+const _hasFiles = (dt) => !!dt && [...(dt.types || [])].includes('Files');
+
+/** An empty preview is the place to drop (or choose) its file. */
+function renderEmptyPane(side) {
+  const host = side === 'src' ? $('prevSrc') : $('prevTgt');
+  host.textContent = '';
+  const box = document.createElement('div');
+  box.className = 'pane-empty';
+  const icon = document.createElement('div');
+  icon.className = 'pane-empty-icon';
+  icon.textContent = '\u2b07';
+  const title = document.createElement('strong');
+  title.textContent = side === 'src' ? 'Drop the original here' : 'Drop the Spanish translation here';
+  const how = document.createElement('span');
+  how.textContent = 'A .docx file. Or click here to choose it.';
+  const both = document.createElement('span');
+  both.textContent = 'You can also drop both files at once, on either side.';
+  box.append(icon, title, how, both);
+  box.addEventListener('click', () => _pane(side).querySelector('input[type=file]').click());
+  host.appendChild(box);
+}
+
+/** Two files dropped together: the one that reads most like Spanish is the translation. */
+function loadPair(files) {
+  setStatus('Reading both files\u2026');
+  Promise.all(files.map(f => parseDocxModel(f).then(m => ({ f, m, es: _spanishScore(m) }))))
+    .then(([a, b]) => {
+      const [o, t] = a.es > b.es ? [b, a] : [a, b];
+      return loadFile('src', o.f, o.m).then(() => loadFile('tgt', t.f, t.m));
+    })
+    .catch(err => setStatus('Could not read the files: ' + err.message, true));
+}
+
+function _dropped(side, dt) {
+  const files = _docxFiles(dt);
+  if (!files.length) {
+    if (dt && dt.files && dt.files.length) setStatus('Only .docx files can be checked.', true);
+    return;
+  }
+  if (files.length >= 2) {
+    if (files.length > 2) setStatus('Drop at most two files: the original and the translation.', true);
+    else loadPair(files);
+    return;
+  }
+  loadFile(side, files[0]);
+}
+
+function wirePane(side) {
+  const pane = _pane(side);
+  const input = pane.querySelector('input[type=file]');
+  pane.querySelector('.pane-open').addEventListener('click', () => input.click());
+  input.addEventListener('change', () => { if (input.files[0]) loadFile(side, input.files[0]); input.value = ''; });
+  let depth = 0; // dragenter/dragleave also fire for every child crossed
+  pane.addEventListener('dragenter', (e) => { if (!_hasFiles(e.dataTransfer)) return; e.preventDefault(); depth++; pane.classList.add('over'); });
+  pane.addEventListener('dragover', (e) => { if (!_hasFiles(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  pane.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; pane.classList.remove('over'); } });
+  pane.addEventListener('drop', (e) => {
+    if (!_hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    depth = 0;
+    pane.classList.remove('over');
+    _dropped(side, e.dataTransfer);
+  });
+}
+
+/** A file dropped anywhere else must not make the browser open it (and leave the app). */
+function wirePageDrop() {
+  window.addEventListener('dragover', (e) => { if (_hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+  window.addEventListener('drop', (e) => {
+    if (!_hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    const files = _docxFiles(e.dataTransfer);
+    if (files.length === 2) loadPair(files);
+    else if (files.length) setStatus('Drop the file on the preview of the original or on that of the translation.', true);
+  });
+}
+
+async function init() {
+  $('appVersion').textContent = 'v' + APP_VERSION;
+  const sel = $('srcLang');
+  for (const l of SOURCE_LANGS) {
+    const o = document.createElement('option');
+    o.value = l.code;
+    o.textContent = l.name;
+    sel.appendChild(o);
+  }
+  sel.value = state.srcLang;
+  sel.addEventListener('change', () => { setSourceLang(sel.value); $('langHint').hidden = true; });
+  setSourceLang(state.srcLang);
+
+  wirePane('src');
+  wirePane('tgt');
+  wirePageDrop();
+  renderEmptyPane('src');
+  renderEmptyPane('tgt');
+  $('btnRun').addEventListener('click', runAnalysis);
+  $('btnChecks').addEventListener('click', () => $('dlgChecks').showModal());
+  $('btnChecksAll').addEventListener('click', () => setAllChecks(true));
+  $('btnChecksNone').addEventListener('click', () => setAllChecks(false));
+  $('btnLists').addEventListener('click', () => { renderListsPanel(); $('dlgLists').showModal(); });
+  $('listFile').addEventListener('change', (e) => { addListFiles([...e.target.files]); e.target.value = ''; });
+  document.querySelectorAll('dialog .btn-close').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+  for (const t of ['findings', 'inventory', 'audit']) $('tab-' + t).addEventListener('click', () => showTab(t));
+  for (const id of ['fltSev', 'fltCat', 'fltDismissed']) $(id).addEventListener('change', renderFindings);
+  $('fltText').addEventListener('input', () => { clearTimeout(state._q); state._q = setTimeout(renderFindings, 200); });
+  $('btnXlsx').addEventListener('click', () => { if (!state.alignment) return setStatus('Run the analysis first.', true); exportExcel(reportData()); });
+  $('btnHtml').addEventListener('click', () => { if (!state.alignment) return setStatus('Run the analysis first.', true); exportHtml(reportData()); });
+  wireSplitter();
+  wirePreviewClicks();
+  renderChecksPanel();
+  state.lists = await loadLists();
+  updateListsButton();
+  showTab('findings');
+  renderFindings();
+  renderAudit();
+  renderInventory();
+}
+
+init();

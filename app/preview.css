@@ -1,0 +1,191 @@
+/* preview.css - The Word-like preview of a document (from COMeT's final-check-panel.html). */
+/* Marked, steady: nothing blinks (it made the user dizzy). */
+.fc-table-wrap.fc-flash, .fc-note.fc-flash {background:rgba(255,213,79,0.35); outline:2px solid #f59e0b; outline-offset:1px;}
+.fc-fnref.fc-callhl, .fc-cmref.fc-callhl {outline:2px solid #f59e0b; background:#fde68a; border-radius:3px;}
+/* -- The Word-like "sheet": always a white page with dark text, like a real
+      document page, regardless of app theme -- */
+.fc-sheet {background:#ffffff; color:#111827;
+  max-width:830px; margin:0 auto; min-height:100%;
+  padding:56px 64px; box-shadow:0 2px 14px rgba(0,0,0,0.25);
+  border-radius:2px;
+  font-family:'Times New Roman', Georgia, serif;
+  font-size:13.3px; line-height:1.45;}
+/* -- Rendered document -- */
+.fc-para {margin:0 0 7px; padding:1px 4px; border-radius:3px; cursor:pointer; transition:background 0.15s;}
+/* Hover marks the paragraph with an OUTLINE only. A background fill made the
+   whole paragraph look selected the moment the cursor rested on it -- which is
+   exactly what a click does -- hiding the sentence-level marking. */
+.fc-para:hover {background:transparent;}
+/* A heading is drawn EXACTLY as Word shows it (user's rule, 2026-12-07): no bold and no space of its own.
+   The class stays (it says what the paragraph is); its bold comes from its runs, its space before from
+   its spacing (fmt.spaceBefore, preview-renderer.js). Forcing bold here showed "Summary" in bold when the
+   Word file does not have it, so the missing bold of its translation could not be seen for what it was. */
+.fc-para.fc-heading {}
+.fc-para.fc-para-empty {margin:0; padding:0 4px; cursor:default;}
+/* An issue is always SOFT RED, never orange: orange is the tentative segment
+   tint of the eLUNa link, and the two were hard to tell apart over the same
+   text. The warning is a paler red than the error, so the two severities are
+   still distinguishable from each other. */
+.fc-para.fc-issue-error {box-shadow:inset 3px 0 0 #dc2626;}
+.fc-para.fc-issue-warn {box-shadow:inset 3px 0 0 #f87171;}
+/* Only a paragraph whose issue cannot say WHERE it is gets filled. */
+.fc-para.fc-issue-error.fc-issue-whole {background:rgba(220,38,38,0.13);}
+.fc-para.fc-issue-warn.fc-issue-whole {background:rgba(220,38,38,0.07);}
+/* Clicking a paragraph flashes it STRONG YELLOW on both sides. Blue is the
+   validated segment tint, so it can no longer be used for the selection. */
+/* STEADY, never blinking (the blink made the user dizzy), until something else is marked
+   (final-check.js _flash). Only one level is marked at a time: a marked segment or sentence
+   takes this off its paragraph (_paintSegHighlight). */
+.fc-para.fc-flash {background:rgba(255,213,79,0.38);}
+.fc-para.fc-issue-error.fc-flash, .fc-para.fc-issue-warn.fc-flash {background:rgba(255,213,79,0.38);}
+.fc-mark {background:rgba(220,38,38,0.30); border-radius:2px; padding:0 1px; color:inherit;}
+/* The sentence around a defect: a light tint, the defect itself stays strong. */
+.fc-mark.fc-mark-soft {background:rgba(220,38,38,0.09); padding:0;}
+/* A note call an issue names: the red sits on the superscript itself. */
+.fc-fnref.fc-mark-call {background:rgba(220,38,38,0.35); box-shadow:0 0 0 1px #dc2626;}
+/* The ring that goes with it: a short pulse so the eye is taken there, then
+   steady, because the mark has to survive scrolling away and back. */
+.fc-mark.fc-issue-focus {box-shadow:0 0 0 2px #b91c1c; border-radius:2px;}
+/* The transformation last clicked: its paragraph in both panes and its exact
+   text stay marked after the glow, until another one is chosen or the
+   document is clicked elsewhere. An outline, so the issue tint underneath
+   stays readable. */
+.fc-sheet .fc-para.fc-tf-focus {outline:2px solid #f59e0b; outline-offset:2px; background-color:rgba(255,213,79,0.14);}
+.fc-listnum {font-weight:400; white-space:pre;}
+.fc-link {color:#0563c1; text-decoration:underline;}
+.fc-pane-tgt .fc-para {position:relative;}
+/* Hovering a paragraph outlines it AND its counterpart in the other pane, so
+   the eye can pair source and target without clicking. */
+/* The paragraph being EDITED is excluded from both outlines. Its edit box is
+   already the visible frame, and the dashed rectangle was drawn around the
+   whole paragraph -- as wide as the sheet -- while the box is capped to what
+   the pane shows: the two never lined up, and the mismatch read as a misdrawn
+   border rather than as "the mouse is here". */
+.fc-para:not(.fc-para-empty):not(.fc-para-editing):hover,
+.fc-para.fc-peer-hover:not(.fc-para-editing) {outline:1px dashed var(--accent); outline-offset:1px;}
+/* ---- Edit mode: the paragraph, its counterpart, and nothing else ----
+   While an edit box is open BOTH sheets are dimmed and only two things keep
+   their full contrast: the paragraph being edited and the source paragraph it
+   translates. That is the pairing the reviewer needs in front of them, and it
+   costs no border at all -- dimming the rest is what makes them stand out. */
+.fc-sheet.fc-dim .fc-para {transition:opacity 0.18s ease;}
+.fc-sheet.fc-dim .fc-para:not(.fc-para-editing):not(.fc-para-editpeer) {opacity:0.32;}
+/* A RAIL, not an outline: a rail runs down the left edge, where the paragraph
+   and its box always start, so it cannot disagree with the box's right-hand
+   edge the way the rectangle did. */
+.fc-para.fc-para-editing {background:rgba(2,119,189,0.05); box-shadow:inset 3px 0 0 var(--accent);}
+.fc-para.fc-para-editpeer {background:rgba(124,58,237,0.07); box-shadow:inset 3px 0 0 #7c3aed;}
+/* An edited paragraph carries NO tint of its own: with the eLUNa colours on, a
+   green paragraph was indistinguishable from a 100% match. The word diff
+   (struck-through red / green insertions) is the only marker needed. */
+.fc-para.fc-edited {background:transparent; box-shadow:none;}
+.fc-para .diff-del, .fc-editdiff .diff-del {color:#b91c1c; text-decoration:line-through;}
+.fc-para .diff-ins, .fc-editdiff .diff-ins {color:#15803d; font-weight:600;}
+.fc-cmref {font-size:9px; cursor:help; text-decoration:none; margin:0 2px;
+  background:#fde047; border:1px solid #eab308; border-radius:4px; padding:0 3px 1px;}
+.fc-fnref {color:#0563c1; font-weight:700; margin:0 1px;}
+/* Interactive note call: hover shows the note text (native tooltip), click jumps
+   to the note. */
+.fc-fnref-int {cursor:pointer;}
+.fc-fnref-int:hover {text-decoration:underline; background:#e0efff; border-radius:2px;}
+.fc-img {max-width:100%; height:auto; display:inline-block; vertical-align:middle;}
+.fc-img-placeholder {display:inline-block; padding:2px 10px; border:1px dashed #94a3b8;
+  border-radius:4px; color:#64748b; font-size:10px;
+  font-family:-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;}
+.fc-table-wrap {overflow-x:auto; margin:8px 0;}
+/* A chart or a SmartArt (preview-renderer.js, run.obj): its text is not read, and the box says so. */
+.fc-obj-ph {display:inline-block; padding:10px 14px; margin:4px 0; border:1px dashed #b45309; border-radius:6px;
+  background:#fffbeb; color:#92400e; font-size:11px; font-weight:600; cursor:help;
+  font-family:-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;}
+/* Hidden text (w:vanish, preview-renderer.js): faded, dotted underline, as Word shows it on request. */
+.fc-hidden-text {opacity:0.5; text-decoration:underline dotted #64748b; text-underline-offset:2px; cursor:help;}
+.fc-obj-ph.fc-obj-eq {padding:0 6px; margin:0 2px; font-size:10px; vertical-align:baseline; border-radius:4px;}
+/* HEADERS AND FOOTERS (preview-renderer.js _renderHeaderFooterBand): a band at the top of the sheet, as the
+   page shows its header area, set off by a dashed rule like Word's header line, each entry with its label
+   and its text slightly greyed, as Word shows a header from the body. Editable like the text. */
+.fc-hf {margin:0 0 18px; padding:6px 8px 4px; border-bottom:1px dashed #9ca3af; background:rgba(148,163,184,0.10); border-radius:4px 4px 0 0;}
+.fc-hf-item + .fc-hf-item {margin-top:8px; padding-top:6px; border-top:1px dotted #cbd5e1;}
+.fc-hf-label {font:700 9px/1.2 system-ui, sans-serif; letter-spacing:0.5px; text-transform:uppercase;
+  color:#64748b; margin:0 0 3px; cursor:help; user-select:none;}
+.fc-hf-body {color:#4b5563;}
+/* A text box of the body (2026-11-16), after the paragraph it is anchored to: a thin frame and a small label. */
+.fc-tbox {margin:4px 0 10px 18px; padding:4px 10px 2px; border:1px solid #94a3b8; border-radius:3px;}
+.fc-tbox-label {font:700 9px/1.2 system-ui, sans-serif; letter-spacing:0.5px; text-transform:uppercase;
+  color:#64748b; margin:0 0 3px; cursor:help; user-select:none;}
+.fc-hf-body .fc-table-wrap {margin:2px 0;}
+.fc-table {border-collapse:collapse; width:100%;}
+.fc-table td {padding:3px 7px; vertical-align:top;}
+.fc-table-borders td {border:1px solid #7a7a7a;}
+.fc-table-noborders td {border:none;}
+.fc-table .fc-para {margin:0 0 3px;}
+.fc-notes-section {margin-top:30px; padding-top:8px;}
+.fc-notes-section::before {content:''; display:block; width:180px; border-top:1px solid #6b7280; margin-bottom:8px;}
+.fc-note {display:flex; gap:7px; margin-bottom:3px; font-size:11.3px;}
+.fc-note-num {flex-shrink:0; font-weight:400; color:#111827; font-size:9.5px; padding-top:2px; min-width:14px; text-align:right; vertical-align:super; cursor:pointer;}
+.fc-note-num:hover {text-decoration:underline; color:#0563c1;}
+.fc-note-body {flex:1; min-width:0;}
+.fc-note-body .fc-para {margin:0 0 2px;}
+/* Same floating button, violet, offered over a SOURCE selection: it marks the
+   selected text so the reviewer can come back to it. */
+.fc-mark-fab {position:absolute; z-index:40; border:1px solid #7c3aed;
+  background:#7c3aed; color:#fff;
+  border-radius:999px; padding:4px 12px; font-size:11px; font-weight:700;
+  cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,0.25); white-space:nowrap;}
+.fc-mark-fab:hover {background:#6d28d9;}
+.fc-mark-item {display:flex; align-items:flex-start; gap:6px; padding:6px 8px; cursor:pointer;
+  border-bottom:1px solid var(--border); font-size:11px; line-height:1.4;}
+.fc-mark-item:hover {background:var(--bg-surface-hover);}
+.fc-mark-item.fc-mark-lost {opacity:0.5;}
+.fc-mark-dot {flex-shrink:0; width:8px; height:8px; border-radius:2px; background:#7c3aed; margin-top:4px;}
+.fc-mark-text {flex:1; min-width:0; color:var(--text-main); word-break:break-word;}
+.fc-mark-meta {display:block; font-size:9px; color:var(--text-muted); margin-top:1px;}
+.fc-mark-del {flex-shrink:0; border:0; background:transparent; color:var(--text-muted);
+  cursor:pointer; font-size:13px; line-height:1; padding:2px 4px; border-radius:4px;}
+.fc-mark-del:hover {background:rgba(220,38,38,0.15); color:#dc2626;}
+/* Seam between two chunk files in a merged preview. It has to be findable at a
+   glance but must not read as document content: hence the rule plus a small
+   chip, and user-select:none so it never lands in a copied excerpt. */
+.fc-chunk-sep {display:flex; align-items:center; gap:8px; margin:18px 0 10px;
+  user-select:none; -webkit-user-select:none;}
+.fc-chunk-sep::before, .fc-chunk-sep::after {content:''; flex:1 1 auto; height:1px; background:#c4b5fd;}
+.fc-chunk-sep-label {flex:0 0 auto; max-width:70%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-family:-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.6px;
+  color:#5b21b6; background:#ede9fe; border:1px solid #c4b5fd;
+  border-radius:999px; padding:2px 10px;}
+/* The first file needs no seam: the document simply starts. */
+.fc-sheet > .fc-chunk-sep:first-child {margin-top:0;}
+/* A note call the reviewer dragged to its rightful place. Green like the
+   other applied changes, and grabbable to say it can be moved. */
+.fc-fnref {cursor:grab;}
+.fc-fnref-dragging {opacity:0.4; cursor:grabbing;}
+/* The struck-through copy of a call the reviewer has already moved: it is the
+   record of where it was, not a handle. */
+.fc-fnref-ghost {cursor:default;}
+.fc-fnref-moved {color:#15803d; background:rgba(22,163,74,0.18); border-radius:3px; padding:0 2px;
+  outline:1px solid rgba(22,163,74,0.45);}
+/* THE SAME CALL IN THE ORIGINAL, lit while one is being dragged in the
+   translation: the answer to "where does this note belong" is over there, in
+   the clause the original hangs it off. Orange, and not the green of an applied
+   change nor the amber of the navigator: nothing has changed here, it is a
+   place being pointed at, and it lasts only as long as the hand is holding the
+   call. The pulse is what carries the eye across the two panes. */
+.fc-fnref.fc-call-peer {color:#9a3412; background:#ffedd5; border-radius:3px; padding:0 2px;
+  outline:2px solid #ea580c;
+  box-shadow:0 0 0 3px rgba(234,88,12,0.25);}
+/* Its paragraph, so the eye finds the region before it finds the call -- and
+   so there is still an answer when the two paragraphs do not carry the same
+   number of calls and no single call can be pointed at honestly. */
+.fc-para.fc-call-peer-para {background:rgba(234,88,12,0.08); outline:1px dashed rgba(234,88,12,0.55);}
+/* A recognised term. It is CLICKABLE (a click looks it up in UNTERM), so the
+   cursor says so -- "help" would promise a tooltip and nothing more. */
+/* The ink of a file's OWN tracked changes, shown on request (the switches are
+   in the gear panel). Word's own convention: insertions underlined and
+   coloured, deletions struck through in a second colour, so the two are told
+   apart without reading the tooltip. */
+.fc-trk-ins {color:#1d4ed8; text-decoration:underline; text-decoration-color:#1d4ed8;}
+.fc-trk-del {color:#b91c1c; text-decoration:line-through; text-decoration-color:#b91c1c;
+  opacity:0.85;}
+/* Moved text is a change of PLACE, not of wording: a dotted underline tells it
+   apart from an ordinary insertion or deletion. */
+.fc-trk-moved {text-decoration-style:dotted;}

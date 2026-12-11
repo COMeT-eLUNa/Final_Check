@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Final Check</title>
+<meta name="description" content="Final Check: quality checks of a UN document and its Spanish translation. Files are processed in this browser only.">
+<meta name="theme-color" content="#1f4e79">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app/preview.css">
+<link rel="stylesheet" href="app/app.css">
+<script src="libs/jszip.min.js"></script>
+<script src="libs/xlsx.mini.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="icons/icon.svg" alt="" width="28" height="28">
+    <div><strong>Final Check</strong> <span id="appVersion" class="muted"></span><br><small class="muted">Original &#8594; Spanish</small></div>
+  </div>
+  <div class="actions">
+    <button id="btnChecks" class="btn" title="Choose the checks to run">Checks</button>
+    <button id="btnLists" class="btn" title="Load lists of terms to check (country names, programme items...)">Reference lists</button>
+    <button id="btnRun" class="btn primary" disabled>Analyze</button>
+  </div>
+</header>
+
+<div id="langHint" class="hint" hidden><span></span> <button class="btn small"></button></div>
+<div id="status" class="status">Drop the original and the Spanish translation on the two previews below (or use Open&#8230;), then click Analyze. Files are processed in this browser: nothing is uploaded.</div>
+
+<main class="main">
+  <section id="results" class="results">
+    <nav class="tabs">
+      <button id="tab-findings" class="tab">Findings <span id="tabFindingsCount" class="count"></span></button>
+      <button id="tab-inventory" class="tab">Inventory <span id="tabInventoryCount" class="count"></span></button>
+      <button id="tab-audit" class="tab">Audit log <span id="tabAuditCount" class="count"></span></button>
+      <div id="findingFilters" class="filters">
+        <select id="fltSev" title="Severity"><option value="">Errors and warnings</option><option value="error">Errors only</option><option value="warn">Warnings only</option></select>
+        <select id="fltCat" title="Category"></select>
+        <input id="fltText" type="search" placeholder="Filter the findings&#8230;">
+        <label class="small-check" title="Show the findings you dismissed"><input type="checkbox" id="fltDismissed"> Dismissed</label>
+      </div>
+      <div class="export">
+        <button id="btnXlsx" class="btn small" title="Download the report as an Excel workbook (Findings, Audit log, Inventory)">Excel</button>
+        <button id="btnHtml" class="btn small" title="Download the report as a web page">HTML</button>
+      </div>
+    </nav>
+    <div id="panel-findings" class="panel">
+      <table class="grid findings">
+        <thead><tr><th class="c-n">#</th><th class="c-sev"></th><th class="c-cat">Category</th><th class="c-src"><span class="src-lang-name">English</span> text</th><th class="c-tgt">Spanish text</th><th class="c-issue">Issue</th><th class="c-loc">Location</th><th class="c-page" title="A .docx has no fixed pagination"><span class="src-lang-name">English</span> page</th><th class="c-act"></th></tr></thead>
+        <tbody id="findingsBody"></tbody>
+      </table>
+      <p id="emptyFindings" class="muted empty"></p>
+    </div>
+    <div id="panel-inventory" class="panel" hidden>
+      <p class="muted">Structural inventory of both documents. A difference is not always an error (a heading style used on one side only), but every one deserves a look.</p>
+      <table class="grid inventory">
+        <thead><tr><th>Element</th><th class="num"><span class="src-lang-name">English</span></th><th class="num">Spanish</th><th class="num">Difference</th></tr></thead>
+        <tbody id="inventoryBody"></tbody>
+      </table>
+      <p id="emptyInventory" class="muted empty">The inventory appears after the analysis.</p>
+    </div>
+    <div id="panel-audit" class="panel" hidden>
+      <p class="muted">Secondary pass over the high-risk areas: document symbols, the title page, monetary amounts, casualty counts and every figure. Exceptions only.</p>
+      <div id="auditBody"></div>
+    </div>
+  </section>
+  <div id="splitter" class="splitter" title="Drag to resize"></div>
+  <section class="previews">
+    <div class="pane" id="paneSrc" title="Drop the original (.docx) here. You can also drop both files at once.">
+      <div class="pane-head">
+        <span class="pane-title">Original</span>
+        <select id="srcLang" title="Language of the original"></select>
+        <span class="file-name"></span>
+        <span class="file-info muted"></span>
+        <button class="btn small pane-open" title="Choose the original (.docx)">Open&#8230;</button>
+        <input type="file" accept=".docx" hidden>
+      </div>
+      <div id="prevSrc" class="pane-body"></div>
+      <div class="pane-drop-veil" aria-hidden="true"><span>Drop the original here</span></div>
+    </div>
+    <div class="pane" id="paneTgt" title="Drop the Spanish translation (.docx) here. You can also drop both files at once.">
+      <div class="pane-head">
+        <span class="pane-title">Spanish translation</span>
+        <span class="file-name"></span>
+        <span class="file-info muted"></span>
+        <button class="btn small pane-open" title="Choose the Spanish translation (.docx)">Open&#8230;</button>
+        <input type="file" accept=".docx" hidden>
+      </div>
+      <div id="prevTgt" class="pane-body"></div>
+      <div class="pane-drop-veil" aria-hidden="true"><span>Drop the Spanish translation here</span></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlgChecks" class="dlg">
+  <div class="dlg-head"><strong>Checks</strong>
+    <span class="dlg-tools"><button id="btnChecksAll" class="btn small">All</button> <button id="btnChecksNone" class="btn small">None</button> <button class="btn small btn-close">Close</button></span>
+  </div>
+  <p class="muted">Hover a check (or read the line under it) to see exactly what it reports. Your choice is remembered in this browser.</p>
+  <div id="checksBody" class="dlg-body"></div>
+</dialog>
+
+<dialog id="dlgLists" class="dlg">
+  <div class="dlg-head"><strong>Reference lists</strong> <span class="dlg-tools"><button class="btn small btn-close">Close</button></span></div>
+  <div class="dlg-body">
+    <p>Load a list of terms (country names, programme items, titles...) and the <em>Reference lists</em> check makes sure the translation uses the Spanish form it gives, and never a form it marks as wrong.</p>
+    <p class="muted">An Excel (.xlsx), .csv, .tsv or .txt file. Name the columns in the first row by language &#8212; <code>English</code>, <code>French</code>, <code>Russian</code>, <code>Chinese</code>, <code>Arabic</code>, <code>Spanish</code> (or <code>en</code>, <code>fr</code>, <code>ru</code>, <code>zh</code>, <code>ar</code>, <code>es</code>) &#8212; and, if you like, <code>Wrong</code> for forms not to use. Several values in one cell go separated by <code>;</code>. Without such a first row: column A = original term, B = Spanish form, C = wrong forms. Lists stay in this browser.</p>
+    <p><label class="btn">Load a list&#8230; <input type="file" id="listFile" accept=".xlsx,.xls,.ods,.csv,.tsv,.txt" multiple hidden></label></p>
+    <div id="listsBody"></div>
+  </div>
+</dialog>
+
+<footer class="foot muted">Final Check checks only: it never changes your files. Everything runs in this browser; no document is sent anywhere.</footer>
+
+<script type="module" src="app/app.js"></script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+</script>
+</body>
+</html>
