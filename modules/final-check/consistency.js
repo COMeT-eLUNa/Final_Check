@@ -24,6 +24,7 @@
  */
 
 import { sentenceSpans } from './note-calls.js';
+import { foreignLabel } from './source-lang.js'; // Final_Check
 
 /** Fewest words of the ORIGINAL for "same original, different translation". */
 export const MIN_WORDS_SAMESRC = 3;
@@ -80,6 +81,16 @@ export function pairUnits(srcText, tgtText) {
   return [{ srcText: strictKey(s), tgtText: strictKey(t), srcStart: a.start, srcEnd: a.end, tgtStart: b.start, tgtEnd: b.end }];
 }
 
+/** Final_Check: length of the paragraph label that opens a text ("13.\t", "(a) ", "IV. ", "11 - ", "(\u0623) "), or 0. */
+function _labelLen(text) {
+  const t = String(text || '');
+  const m = /^\s*(?:\(?\d{1,4}[.)]|\(?[a-z]\)|[IVXLC]{1,6}\.|[A-Z]\.)[ \t\u00a0]+/.exec(t);
+  if (m) return m[0].length;
+  const fl = foreignLabel(t);
+  if (fl && fl.start < 4) { const ws = /^[ \t\u00a0]*/.exec(t.slice(fl.end)); return fl.end + (ws ? ws[0].length : 0); }
+  return 0;
+}
+
 /**
  * Every pair of the document, in document order, each with where it is:
  * [{ srcParaId, tgtParaId, srcText, tgtText, srcStart, srcEnd, tgtStart, tgtEnd }].
@@ -98,7 +109,11 @@ export function documentUnits(src, tgt, alignment) {
     if (tId === null || tId === undefined || uses.get(tId) !== 1) continue;
     const tp = tgt.paras[tId];
     if (!tp) continue;
-    for (const u of pairUnits(para.text, tp.text)) {
+    // Final_Check: a paragraph number typed in the text ("13.\tNos comprometemos...") is not part of what is
+    // compared: the same sentence under paragraphs 11 and 13 is the same translation.
+    const sOff = _labelLen(para.text), tOff = _labelLen(tp.text);
+    for (const u of pairUnits(String(para.text || '').slice(sOff), String(tp.text || '').slice(tOff))) {
+      u.srcStart += sOff; u.srcEnd += sOff; u.tgtStart += tOff; u.tgtEnd += tOff;
       out.push(Object.assign({ srcParaId: para.id, tgtParaId: tId }, u));
     }
   }

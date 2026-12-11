@@ -394,7 +394,7 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
         sz: props.sz || null, color: props.color || null,
         highlight: props.highlight || null,
         hidden: !!props.vanish,
-        fnRef: null, enRef: null, cmRef: null, link: linkUrl || null, img: null,
+        fnRef: null, enRef: null, cmRef: null, link: linkUrl || _fieldLink(ctx) || null, img: null,
         // Ids of the Word comment ranges covering this run (null when none), so
         // the preview highlights the exact commented text.
         cmRanges: (ctx.activeComments && ctx.activeComments.size) ? Array.from(ctx.activeComments) : null,
@@ -457,16 +457,22 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
           // run carrying its code -- the same device the comment anchors use.
           // With no text it moves no offset, so nothing downstream can see it
           // unless it looks for `xe` on purpose.
+          // Final_Check: fields NEST (a HYPERLINK field holding a PAGE field...), so they are kept on a stack;
+          // the result of a HYPERLINK field (the text between "separate" and "end") is a LINK, as a
+          // w:hyperlink is: ODS files make their links this way ("HYPERLINK \"https://undocs.org/...\"").
           const fct = _attr(rc, 'fldCharType');
-          if (fct === 'begin') { ctx.fld = { code: '' }; }
+          if (fct === 'begin') { flush(); ctx.fldStack = ctx.fldStack || []; ctx.fldStack.push({ code: '', link: null }); ctx.fld = ctx.fldStack[ctx.fldStack.length - 1]; }
+          else if (fct === 'separate' && ctx.fld) { flush(); ctx.fld.link = _hyperlinkFieldUrl(ctx.fld.code); }
           else if (fct === 'end' && ctx.fld) {
+            flush();
             const code = ctx.fld.code.trim();
-            ctx.fld = null;
-            if (/^XE\b/i.test(code)) { flush(); runs.push(mk({ xe: code })); }
+            ctx.fldStack.pop();
+            ctx.fld = ctx.fldStack.length ? ctx.fldStack[ctx.fldStack.length - 1] : null;
+            if (/^XE\b/i.test(code)) { runs.push(mk({ xe: code })); }
           }
         } else if (rln === 'instrText') {
           // The field code, which Word may split across several runs.
-          if (ctx.fld) ctx.fld.code += rc.textContent || '';
+          if (ctx.fld && ctx.fld.link === null) ctx.fld.code += rc.textContent || '';
         } else if (rln === 'drawing' || rln === 'pict' || rln === 'object') {
           const img = _extractImage(rc, ctx);
           if (img) { flush(); runs.push(mk({ img })); }
@@ -527,12 +533,37 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
     // customXml (old XML tags around words), dir / bdo (right-to-left embedding, Arabic and Hebrew): wrappers
     // whose text Word shows as any other (user's request, 2026-11-16: it used to be left out, so the reviewer
     // did not see it and a correction of that paragraph could not be exported).
-    if (ln === 'smartTag' || ln === 'fldSimple' || ln === 'sdt' || ln === 'sdtContent' ||
+    // Final_Check: a simple HYPERLINK field (w:fldSimple w:instr="HYPERLINK ...") is a link too.
+    if (ln === 'fldSimple') {
+      const url = _hyperlinkFieldUrl(_attr(child, 'instr') || '');
+      _collectRuns(child, runs, ctx, url || linkUrl, baseRPr);
+      continue;
+    }
+    if (ln === 'smartTag' || ln === 'sdt' || ln === 'sdtContent' ||
         ln === 'customXml' || ln === 'dir' || ln === 'bdo') {
       _collectRuns(child, runs, ctx, linkUrl, baseRPr);
       continue;
     }
   }
+}
+
+/** Final_Check: the address of a HYPERLINK field code ("HYPERLINK \"https://...\" \o \"tip\"", or "\l \"bookmark\""), or null. */
+function _hyperlinkFieldUrl(code) {
+  const m = /^\s*HYPERLINK\b(.*)$/i.exec(code || '');
+  if (!m) return null;
+  const rest = m[1];
+  const anchor = /\\l\s+"([^"]*)"/i.exec(rest);
+  const target = /^\s*(?:\\[a-z]\s+"[^"]*"\s*)*"([^"]+)"/i.exec(rest) || /^\s*([^\s\\"]+)/.exec(rest);
+  if (target && !/^\\/.test(target[1])) return target[1] + (anchor ? '#' + anchor[1] : '');
+  return anchor ? '#' + anchor[1] : null;
+}
+
+/** Final_Check: the link of the innermost open HYPERLINK field whose result is being read, or null. */
+function _fieldLink(ctx) {
+  const st = ctx.fldStack;
+  if (!st) return null;
+  for (let i = st.length - 1; i >= 0; i--) if (st[i].link) return st[i].link;
+  return null;
 }
 
 /**
@@ -842,6 +873,7 @@ function _makeParas(pEl, loc, ctx, model) {
   // A field never spans two paragraphs: start each one with no field open, so
   // a file with an unbalanced field cannot swallow the paragraphs after it.
   ctx.fld = null;
+  ctx.fldStack = [];
   _collectRuns(pEl, allRuns, ctx, null, baseRPr);
 
   // Custom-marked note calls: the literal mark run that follows the reference
