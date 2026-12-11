@@ -930,7 +930,82 @@ function _checkSequences(src, tgt, alignment, add) {
 // The checks of this file, in order
 // ------------------------------------------------------------------
 
-export const UN_CHECK_STAGES = ['Document symbols', 'Links to UN documents', 'Title page', 'Roman numerals', 'Ordinal indicators', 'Numbering sequence', 'Reference lists'];
+// ------------------------------------------------------------------
+// Names on a sanctions list
+// ------------------------------------------------------------------
+
+// The reference number of a sanctions list entry: two letters for the regime, "i" for an individual or "e" for an
+// entity, a point and three digits ("LYi.026", "QDe.159", "KPi.033").
+const _SANCTION_RE = /\b([A-Z]{2}[ie])\.(\d{3})\b/g;
+const _NAME_TOKEN = /^(?:\p{Lu}[\p{L}\p{M}'\u2019.\-]*|(?:al|el|ad|as|ash|at|az|ul|bin|ibn|bint|ben|abu|wa|ould|von|van|de|da|du|der|y)(?:-[\p{L}'\u2019\-]+)?)$/u;
+
+/** The name written right before a sanctions reference: "Abd Al-Rahman Salim Ibrahim Al-Milad (LYi.026)". */
+export function nameBeforeRef(text, at) {
+  let end = at;
+  const open = text.lastIndexOf('(', at);
+  if (open !== -1 && at - open < 30 && !/\)/.test(text.slice(open, at))) end = open;   // "(JNIM, QDe.159)"
+  const before = text.slice(Math.max(0, end - 160), end).replace(/[\s,;:\u00a0]+$/, '');
+  const toks = before.split(/[\s\u00a0]+/);
+  const out = [];
+  for (let i = toks.length - 1; i >= 0 && out.length < 9; i--) {
+    const t = toks[i].replace(/^[\u201c\u201d"\u00ab\u00bb]+|[\u201c\u201d"\u00ab\u00bb]+$/g, '');
+    if (!t || !_NAME_TOKEN.test(t)) break;
+    out.unshift(t);
+  }
+  // A name starts with a capital, after a heading label ("B.<tab>Abd Al-Rahman...").
+  while (out.length && (!/^\p{Lu}/u.test(out[0]) || /^(?:[A-Z]|[IVXLC]+|\d+)[.)]$/.test(out[0]))) out.shift();
+  return out.length >= 2 ? out.join(' ') : '';
+}
+
+/**
+ * A person or an entity of a sanctions list (named with its reference number): the reference must be in the
+ * aligned paragraph of the translation, and, for an original in a Latin script, the name exactly as the original
+ * writes it (the list's spelling is not translated).
+ */
+function _checkSanctions(src, tgt, alignment, add, opts) {
+  const latin = ['en', 'fr'].indexOf(opts.srcLang || 'en') !== -1;
+  const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2019']/g, "'").toLowerCase();
+  for (const sp of src.paras) {
+    const text = sp.text || '';
+    if (!/[A-Z]{2}[ie]\.\d{3}/.test(text)) continue;
+    const tId = alignment.srcToTgt.get(sp.id);
+    if (tId === null || tId === undefined) continue;
+    const tp = tgt.paras[tId];
+    if (!tp) continue;
+    const tText = tp.text || '';
+    _SANCTION_RE.lastIndex = 0;
+    let m;
+    const seen = new Set();
+    while ((m = _SANCTION_RE.exec(text)) !== null) {
+      const ref = m[0];
+      if (seen.has(ref)) continue;
+      seen.add(ref);
+      // The spelling is compared for persons ("i"); the names of entities ("e") are translated.
+      const name = latin ? nameBeforeRef(text, m.index) : '';
+      const person = m[1].slice(-1) === 'i';
+      const ti = tText.indexOf(ref);
+      if (ti === -1) {
+        add({ check: 'sanctions', severity: 'error',
+          title: 'Sanctions reference missing: "' + ref + '"' + (name ? ' (' + name + ')' : ''),
+          message: 'The original names ' + (name || 'a person or entity') + ' with the sanctions list reference ' + ref + ', which the aligned paragraph of the translation does not have.',
+          srcParaId: sp.id, tgtParaId: tId, srcSpans: [{ start: m.index, end: m.index + ref.length }], tgtSpans: null,
+          excerpt: _excerpt(text, 140), srcText: ref, tgtText: '' });
+        continue;
+      }
+      if (!person || !name || tText.indexOf(name) !== -1) continue;
+      const tName = nameBeforeRef(tText, ti);
+      const same = fold(tText).indexOf(fold(name)) !== -1;
+      add({ check: 'sanctions', severity: 'warn',
+        title: 'Sanctions-listed name written differently: "' + name + '"',
+        message: 'The original writes "' + name + '" before ' + ref + '; the translation ' + (tName ? 'writes "' + tName + '"' : 'does not have that name before it') +
+          (same ? ' (only accents, capitals or apostrophes differ)' : '') + '. The names of the sanctions lists keep the spelling of the list.',
+        srcParaId: sp.id, tgtParaId: tId, srcSpans: [{ start: Math.max(0, text.lastIndexOf(name, m.index)), end: m.index + ref.length }],
+        tgtSpans: [{ start: ti, end: ti + ref.length }], excerpt: _excerpt(tText, 140), srcText: name, tgtText: tName });
+    }
+  }
+}
+
+export const UN_CHECK_STAGES = ['Document symbols', 'Links to UN documents', 'Title page', 'Roman numerals', 'Ordinal indicators', 'Numbering sequence', 'Reference lists', 'Sanctions list names'];
 
 /**
  * Runs the checks of this file that opts switches on. Yields { label } before each, like
@@ -954,6 +1029,8 @@ export function* runUnChecksStaged(src, tgt, alignment, opts) {
   if (opts.sequence) _checkSequences(src, tgt, alignment, add);
   yield stage(UN_CHECK_STAGES[6]);
   if (opts.reflists) _checkRefLists(src, tgt, alignment, add, opts);
+  yield stage(UN_CHECK_STAGES[7]);
+  if (opts.sanctions) _checkSanctions(src, tgt, alignment, add, opts);
   return issues;
 }
 

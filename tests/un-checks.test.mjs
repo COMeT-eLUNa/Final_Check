@@ -5,7 +5,7 @@
  */
 
 import { suite, check, finish } from './lib/harness.mjs';
-import { findSymbols, symbolOfUrl, findDates, romanNumerals, runUnChecks, fillGaps, untranslatedPart, contentsParts, linkSpans } from '../modules/final-check/un-checks.js';
+import { findSymbols, symbolOfUrl, findDates, romanNumerals, runUnChecks, fillGaps, untranslatedPart, contentsParts, linkSpans, nameBeforeRef } from '../modules/final-check/un-checks.js';
 import { _hyperlinkFieldUrl } from '../modules/final-check/docx-model.js';
 import { listFromRows } from '../app/reflists.js';
 import { builtinCountryList } from '../app/countries.js';
@@ -153,6 +153,16 @@ check('World War II is not a reference', run(model(['since World War II']), mode
   check('Russian common words are not short country names', go('ru', ['\u043f\u0435\u0440\u0435\u0434 \u0442\u0435\u043c, \u0441\u0430\u043c\u043e \u0441\u043e\u0431\u043e\u0439.'], ['Antes de eso.']).length === 0);
   check('Chinese "developing countries" is not China', go('zh', ['\u53d1\u5c55\u4e2d\u56fd\u5bb6\u548c\u6492\u54c8\u62c9\u4ee5\u5357\u975e\u6d32'], ['Los pa\u00edses en desarrollo y \u00c1frica Subsahariana']).length === 0);
   check('name kept in the original and adjective accepted', go('en', ['The General Electric Company of Libya.', 'Fuel smuggled out of Libya.'], ['La General Electric Company of Libya.', 'El combustible libio de contrabando.']).length === 0);
+}
+
+// ---- Names on sanctions lists ----
+{
+  const t = 'B.\tAbd Al-Rahman Salim Ibrahim Al-Milad (LYi.026) was seen.';
+  check('name before a sanctions reference', nameBeforeRef(t, t.indexOf('LYi')) === 'Abd Al-Rahman Salim Ibrahim Al-Milad', nameBeforeRef(t, t.indexOf('LYi')));
+  const g = (s, tt) => titles(run(model([s]), model([tt]), { sanctions: true }));
+  check('sanctions reference missing', g('Mutassim Qadhafi (LYi.014) travelled.', 'Mutassim Qadhafi viajo.').join('|') === 'Sanctions reference missing: "LYi.014" (Mutassim Qadhafi)');
+  check('person name spelled otherwise', /written differently/.test(g('Mutassim Qadhafi (LYi.014) travelled.', 'Mutasim Gadafi (LYi.014) viajo.').join('|')));
+  check('entity name translated is fine', g('Al-Qaida in the Islamic Maghreb (QDe.014) acted.', 'Al-Qaida en el Magreb Islamico (QDe.014) actuo.').length === 0);
 }
 
 finish();
