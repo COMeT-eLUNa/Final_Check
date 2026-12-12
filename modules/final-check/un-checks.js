@@ -721,8 +721,9 @@ function _termRe(term, lang) {
   // "\u4e2d\u56fd" (China) inside "\u53d1\u5c55\u4e2d\u56fd\u5bb6" (developing countries) and "\u5357\u975e" (South Africa) inside
   // "\u6492\u54c8\u62c9\u4ee5\u5357\u975e\u6d32" (sub-Saharan Africa) are not countries.
   if (lang === 'zh') {
-    const not = { '\u4e2d\u56fd': ['\u5c55', '\u5bb6'], '\u5357\u975e': ['\u4ee5', '\u6d32'] }[term];
-    return new RegExp(not ? '(?<!' + not[0] + ')' + esc + '(?!' + not[1] + ')' : esc, 'g');
+    // "\u7231\u5c14\u5170" (Ireland) inside "\u5317\u7231\u5c14\u5170" (Northern Ireland) is not Ireland either.
+    const not = { '\u4e2d\u56fd': ['\u5c55', '\u5bb6'], '\u5357\u975e': ['\u4ee5', '\u6d32'], '\u7231\u5c14\u5170': ['\u5317', ''] }[term];
+    return new RegExp(not ? '(?<!' + not[0] + ')' + esc + (not[1] ? '(?!' + not[1] + ')' : '') : esc, 'g');
   }
   // Russian declines its nouns ("\u0420\u043e\u0441\u0441\u0438\u0439\u0441\u043a\u043e\u0439 \u0424\u0435\u0434\u0435\u0440\u0430\u0446\u0438\u0438"): each word of four letters or more is
   // matched by its stem and up to three letters of ending.
@@ -735,7 +736,9 @@ function _termRe(term, lang) {
     return new RegExp('(?<![\\p{L}\\p{N}])' + words.join('[\\s\\u00a0]+') + '(?![\\p{L}\\p{N}])', 'gu');   // capitals as written
   }
   // Arabic writes "and", "with", "as" joined to the next word ("\u0648\u0641\u0631\u0646\u0633\u0627"): one or two of those letters may come first.
-  if (lang === 'ar') return new RegExp('(?<![\\p{L}\\p{N}])(?:[\\u0648\\u0641\\u0628\\u0643]{1,2})?' + esc + '(?![\\p{L}\\p{N}])', 'gu');
+  // "\u0627\u0644\u0645\u063a\u0631\u0628 \u0627\u0644\u0625\u0633\u0644\u0627\u0645\u064a" / "\u0627\u0644\u0645\u063a\u0631\u0628 \u0627\u0644\u0639\u0631\u0628\u064a" is the (Islamic / Arab) Maghreb, not Morocco.
+  const notAfter = term === '\u0627\u0644\u0645\u063a\u0631\u0628' ? '(?![\\s\\u00a0]+(?:\u0627\u0644\u0625\u0633\u0644\u0627\u0645\u064a|\u0627\u0644\u0639\u0631\u0628\u064a))' : '';
+  if (lang === 'ar') return new RegExp('(?<![\\p{L}\\p{N}])(?:[\\u0648\\u0641\\u0628\\u0643]{1,2})?' + esc + '(?![\\p{L}\\p{N}])' + notAfter, 'gu');
   return new RegExp('(?<![\\p{L}\\p{N}])' + esc + '(?![\\p{L}\\p{N}])', 'giu');
 }
 
@@ -775,6 +778,11 @@ function _checkRefLists(src, tgt, alignment, add, opts) {
         taken.push({ start: s, end: e });
         const expected = (x.e.es || []).filter(Boolean);
         if (!expected.length) continue;
+        // Chinese writes a country's name before the noun it qualifies, with no change of form: "\u5229\u6bd4\u4e9a\u6295\u8d44\u5c40"
+        // (Libyan Investment Authority), "\u5362\u68ee\u5821\u6c47\u4e30\u94f6\u884c" (HSBC Bank Luxembourg), "\u8428\u5c14\u74e6\u591a\u4e09\u89d2\u5730\u5e26"
+        // (the Salvador triangle). The Spanish form is expected only where the name stands as a noun: before a
+        // sign, a conjunction or "in / of / territory".
+        if (lang === 'zh' && /[\u4e00-\u9fff]/.test(sp.text.charAt(e)) && !/[\u548c\u4e0e\u53ca\u6216\u5883\u7b49\u662f\u5728\u4e5f\u7684]/.test(sp.text.charAt(e))) continue;
         const ok = expected.some(v => { const r = esReOf(v); r.lastIndex = 0; return r.test(tp.text || ''); });
         if (ok) continue;
         // The term left as it is in the translation: part of a name kept in the original ("General Electric
@@ -783,8 +791,22 @@ function _checkRefLists(src, tgt, alignment, add, opts) {
         // A one-word form written as an adjective ("Libia" -> "libio", "Luxemburgo" -> "luxemburgu\u00e9s").
         const fold = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
         const tFold = fold(tp.text);
+        const escR = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        // A form with its article left out after "de" ("el tri\u00e1ngulo del Salvador" for "El Salvador").
+        if (expected.some(v => /^(?:el|la|los|las)\s+\S/i.test(v.trim()) &&
+            new RegExp('(?<![\\p{L}])' + escR(fold(v.trim()).replace(/^\S+\s+/, '')) + '(?![\\p{L}])', 'u').test(tFold))) continue;
+        // The English name or adjective of a name kept in English ("Libyan Africa Investment Portfolio").
+        if (((x.e.terms && x.e.terms.en) || []).some(v => !/\s/.test(v.trim()) && v.trim().length >= 5 &&
+            new RegExp('(?<![\\p{L}])' + escR(fold(v.trim()).slice(0, v.trim().length - 1)), 'u').test(tFold))) continue;
         if (expected.some(v => !/\s/.test(v.trim()) && v.trim().length >= 4 &&
             new RegExp('(?<![\\p{L}])' + fold(v.trim()).slice(0, Math.max(4, v.trim().length - 3)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u').test(tFold))) continue;
+        // In another row of the same table: a list of countries sorted alphabetically in each language.
+        if (tp.loc && tp.loc.table !== null && tp.loc.table !== undefined && tgt.tables[tp.loc.table]) {
+          const all = [];
+          for (const r of tgt.tables[tp.loc.table].rows) for (const c of r) for (const id of c.paraIds) all.push(tgt.paras[id].text || '');
+          const whole = all.join('\n');
+          if (expected.some(v => { const r = esReOf(v); r.lastIndex = 0; return r.test(whole); })) continue;
+        }
         // A form the list marks as wrong is reported by itself below, once.
         if ((x.e.wrong || []).some(w => { const r = esReOf(w); r.lastIndex = 0; return r.test(tp.text || ''); })) continue;
         const key = expected[0] + '@' + tp.id;

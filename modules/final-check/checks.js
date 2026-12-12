@@ -1499,6 +1499,10 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       if (tgtSpans && tgtSpans.length === 1) {
         const bounded = (t) => new RegExp('(?<![\\d.,])' + badText.replace(/[.]/g, '\\.') + '(?![\\d]|[.,]\\d)').test(t);
         if (/^\d{4,}$/.test(badText) && bounded(sText)) continue;
+        // Grouped by spaces exactly as the original writes it ("1 918 992" in a table of a French original, read
+        // as "1,918,992" for the engine): the same figure, the same layout.
+        if (/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+$/.test(badText) &&
+            new RegExp('(?<![\\d.,])' + badText.replace(/[ \u00a0\u202f]/g, '[ \\u00a0\\u202f]') + '(?![\\d]|[.,]\\d)').test(sp.text || '')) continue;
         if (/^(?:[01]?\d|2[0-3])[.:][0-5]\d$/.test(badText) && bounded(sText) &&
             /^[^;]{0,40}\bhoras?\b/i.test(tText.slice(tgtSpans[0].end))) continue;
         // "$3.180 billion" is "3.180 millones de d\u00f3lares": the decimal point of the billions is the
