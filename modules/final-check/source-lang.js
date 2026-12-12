@@ -335,6 +335,9 @@ export function foreignLabel(text) {
     if (v) return { raw: m[1], start: m.index + m[0].indexOf(m[1]), end: m.index + m[0].indexOf(m[1]) + m[1].length + 1, kind: 'roman', value: v, text: _toRoman(v) };
   }
   if (/[\u0600-\u06ff]/.test(t.slice(0, 20))) {
+    // "\u20191\u2018": the Arabic way of writing "(i)", the figure between turned quotation marks.
+    m = t.match(/^\s*[\u2018\u2019'](\d{1,2})[\u2018\u2019'](?=\s|$)/);
+    if (m) { const v = parseInt(m[1], 10); return { raw: m[1], start: m.index, end: m.index + m[0].length, kind: 'roman', value: v, text: _toRoman(v) }; }
     m = t.match(/^\s*(\d{1,4})[ \u00a0]?-(?=\s|$|[\u0600-\u06ff])/);
     if (m) return { raw: m[1], start: m.index + m[0].indexOf(m[1]), end: m.index + m[0].length, kind: 'arabic', value: parseInt(m[1], 10), text: m[1] };
     const head = t.replace(_AR_TANWEEN, '');
