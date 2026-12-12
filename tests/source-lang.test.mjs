@@ -47,6 +47,7 @@ check('ar session skip', (() => {
 {
   const zh = foreignLabel('\u4e94. \u53d8\u9769\u5168\u7403\u6cbb\u7406');
   check('zh section label', zh && zh.kind === 'roman' && zh.value === 5 && zh.text === 'V', JSON.stringify(zh));
+  { const q = foreignLabel('\u20192\u2018\t\u0634\u0628\u0643\u0629 \u0627\u0644\u0645\u0634\u0627\u064a'); check('Arabic quoted figure read as a Roman label', q && q.kind === 'roman' && q.text === 'II', JSON.stringify(q)); }
   const arN = foreignLabel('11 - \u0648\u0646\u0624\u0643\u062f \u0645\u0646 \u062c\u062f\u064a\u062f');
   check('ar paragraph label', arN && arN.kind === 'arabic' && arN.value === 11, JSON.stringify(arN));
   const arL = foreignLabel('(\u0628) \u0625\u0639\u0627\u062f\u0629 \u0627\u0644\u0627\u0644\u062a\u0632\u0627\u0645');

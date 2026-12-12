@@ -1629,6 +1629,9 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
           (ambiguous(a) && b.kind === 'roman') || (ambiguous(b) && a.kind === 'roman');
         let lab = null;
         if (tl && !sl) lab = { title: 'Label only in the target: "' + tl.text + '"', message: 'The target paragraph is labelled "' + tl.text + '" and the source paragraph has no label. It may be the end of a reference such as "sect. 27.F." cut off from the paragraph above.' };
+        // Final_Check: an Arabic table note "(\u0623)" is the Spanish raised note letter ("a Enumerados por orden...").
+        else if (sl && !tl && sl.kind === 'letter' && tp.runs && tp.runs[0] && tp.runs[0].sup &&
+                 new RegExp('^\\s*' + sl.text.toLowerCase() + '\\b', 'i').test(tp.text)) lab = null;
         else if (sl && !tl) lab = { title: 'Label only in the source: "' + sl.text + '"', message: 'The source paragraph is labelled "' + sl.text + '" and the target paragraph has no label.' };
         else if (sl && tl && !sameKind(sl, tl)) lab = { title: 'Label type changed: "' + sl.text + '" -> "' + tl.text + '"', message: 'The source labels this paragraph "' + sl.text + '" and the target "' + tl.text + '": a different kind of label.' };
         if (lab) {
