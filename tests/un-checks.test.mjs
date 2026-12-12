@@ -155,6 +155,11 @@ check('World War II is not a reference', run(model(['since World War II']), mode
   check('Russian common words are not short country names', go('ru', ['\u043f\u0435\u0440\u0435\u0434 \u0442\u0435\u043c, \u0441\u0430\u043c\u043e \u0441\u043e\u0431\u043e\u0439.'], ['Antes de eso.']).length === 0);
   check('Chinese "developing countries" is not China', go('zh', ['\u53d1\u5c55\u4e2d\u56fd\u5bb6\u548c\u6492\u54c8\u62c9\u4ee5\u5357\u975e\u6d32'], ['Los pa\u00edses en desarrollo y \u00c1frica Subsahariana']).length === 0);
   check('name kept in the original and adjective accepted', go('en', ['The General Electric Company of Libya.', 'Fuel smuggled out of Libya.'], ['La General Electric Company of Libya.', 'El combustible libio de contrabando.']).length === 0);
+  check('Chinese name before a noun is not checked', go('zh', ['\u5229\u6bd4\u4e9a\u6295\u8d44\u5c40\u548c\u5317\u7231\u5c14\u5170\u3002'], ['La Libyan Investment Authority y el Reino Unido.']).length === 0);
+  check('Chinese name as a noun is checked', go('zh', ['\u4ed6\u4eec\u5728\u5229\u6bd4\u4e9a\u3002'], ['Estaban en Tr\u00edpoli.']).length === 1);
+  check('Arabic Islamic Maghreb is not Morocco', go('ar', ['\u062a\u0646\u0638\u064a\u0645 \u0627\u0644\u0642\u0627\u0639\u062f\u0629 \u0641\u064a \u0628\u0644\u0627\u062f \u0627\u0644\u0645\u063a\u0631\u0628 \u0627\u0644\u0625\u0633\u0644\u0627\u0645\u064a'], ['Al-Qaida en el Magreb Isl\u00e1mico']).length === 0);
+  check('article left out after "de" accepted', go('en', ['The El Salvador triangle.'], ['El tri\u00e1ngulo del Salvador.']).length === 0);
+  check('English adjective of a name kept in English accepted', go('ar', ['\u0645\u062d\u0641\u0638\u0629 \u0644\u064a\u0628\u064a\u0627 \u0623\u0641\u0631\u064a\u0642\u064a\u0627 \u0644\u0644\u0627\u0633\u062a\u062b\u0645\u0627\u0631'], ['Libyan Africa Investment Portfolio']).length === 0);
 }
 
 // ---- Names on sanctions lists ----
