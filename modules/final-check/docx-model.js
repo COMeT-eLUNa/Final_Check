@@ -43,6 +43,11 @@
 
 import { imageCensus } from './export-verify.js';
 import { symElText, symText } from './sym-chars.js';
+import { countContentControlsInZip } from '../../utils/docx-content-controls.js';
+
+// The address of a library: the extension's own (COMeT), or beside this file (the stand-alone app).
+const _libUrl = (path) => (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL)
+  ? chrome.runtime.getURL(path) : new URL('../../' + path, import.meta.url).href;
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -55,7 +60,7 @@ async function getJSZip() {
     JSZipLib = JSZip;
     return JSZipLib;
   }
-  const module = await import(new URL('../../libs/jszip.min.js', import.meta.url).href) /* Final_Check: no chrome.runtime */;
+  const module = await import(_libUrl('libs/jszip.min.js'));
   JSZipLib = module.default || window.JSZip;
   return JSZipLib;
 }
@@ -386,7 +391,7 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
           if (st && st.rPr && st.rPr.vanish) props.vanish = true;
         }
       }
-      // Final_Check: a character TYPED in a symbol font (a run in Wingdings whose w:t is "\u00fc", or the U+F0FC
+      // A character TYPED in a symbol font (a run in Wingdings whose w:t is "\u00fc", or the U+F0FC
       // Word writes for the same glyph) is the sign that font draws, the same as a <w:sym>: the tick of one
       // side and the "\u00fc" of the other were reported as different symbols. One character for one, so the
       // offsets stay the same.
@@ -470,7 +475,7 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
           // run carrying its code -- the same device the comment anchors use.
           // With no text it moves no offset, so nothing downstream can see it
           // unless it looks for `xe` on purpose.
-          // Final_Check: fields NEST (a HYPERLINK field holding a PAGE field...), so they are kept on a stack;
+          // Fields NEST (a HYPERLINK field holding a PAGE field...), so they are kept on a stack;
           // the result of a HYPERLINK field (the text between "separate" and "end") is a LINK, as a
           // w:hyperlink is: ODS files make their links this way ("HYPERLINK \"https://undocs.org/...\"").
           const fct = _attr(rc, 'fldCharType');
@@ -546,7 +551,7 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
     // customXml (old XML tags around words), dir / bdo (right-to-left embedding, Arabic and Hebrew): wrappers
     // whose text Word shows as any other (user's request, 2026-11-16: it used to be left out, so the reviewer
     // did not see it and a correction of that paragraph could not be exported).
-    // Final_Check: a simple HYPERLINK field (w:fldSimple w:instr="HYPERLINK ...") is a link too.
+    // A simple HYPERLINK field (w:fldSimple w:instr="HYPERLINK ...") is a link too.
     if (ln === 'fldSimple') {
       const url = _hyperlinkFieldUrl(_attr(child, 'instr') || '');
       _collectRuns(child, runs, ctx, url || linkUrl, baseRPr);
@@ -560,8 +565,8 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
   }
 }
 
-/** Final_Check: the address of a HYPERLINK field code ("HYPERLINK \"https://...\" \o \"tip\"", or "\l \"bookmark\""), or null. */
-export function _hyperlinkFieldUrl(code) { // Final_Check: exported for the tests
+/** The address of a HYPERLINK field code ("HYPERLINK \"https://...\" \o \"tip\"", or "\l \"bookmark\""), or null. */
+export function _hyperlinkFieldUrl(code) { // Exported for the tests
   const m = /^\s*HYPERLINK\b(.*)$/i.exec(code || '');
   if (!m) return null;
   const rest = m[1];
@@ -571,7 +576,7 @@ export function _hyperlinkFieldUrl(code) { // Final_Check: exported for the test
   return anchor ? '#' + anchor[1] : null;
 }
 
-/** Final_Check: the link of the innermost open HYPERLINK field whose result is being read, or null. */
+/** The link of the innermost open HYPERLINK field whose result is being read, or null. */
 function _fieldLink(ctx) {
   const st = ctx.fldStack;
   if (!st) return null;
@@ -742,7 +747,7 @@ async function _parseNumbering(zip) {
     }
     num.abstract.set(absId, levels);
   }
-  // Final_Check: a <w:num> may override levels of its abstract list
+  // A <w:num> may override levels of its abstract list
   // (lvlOverride: a startOverride and/or a whole w:lvl). Word numbers ALL the
   // num instances of one abstract list with ONE counter (they continue each
   // other) and restarts a level only where a num carries a startOverride for it,
@@ -799,7 +804,7 @@ function _computeListPrefix(pPrEl, ctx) {
   if (absId === undefined) return '';
   const absLevels = ctx.numbering.abstract.get(absId);
   if (!absLevels) return '';
-  // Final_Check: the num's own level definitions (lvlOverride w:lvl) win.
+  // The num's own level definitions (lvlOverride w:lvl) win.
   const ov = ctx.numbering.overrides ? ctx.numbering.overrides.get(numId) : null;
   const levels = !ov ? absLevels : {
     get: (k) => { const o = ov.get(String(k)); return (o && o.lvl) || absLevels.get(String(k)); }
@@ -807,7 +812,7 @@ function _computeListPrefix(pPrEl, ctx) {
   const lvlDef = levels.get(String(ilvl));
   if (!lvlDef || lvlDef.numFmt === 'none') return '';
 
-  // Final_Check: ONE counter array per ABSTRACT list (index = level), shared by
+  // ONE counter array per ABSTRACT list (index = level), shared by
   // its num instances as Word does; a startOverride restarts its level the
   // first time its num is used. Advance this level, reset deeper.
   const stateKey = 'abs:' + absId;
@@ -858,6 +863,8 @@ function _makeParas(pEl, loc, ctx, model) {
     if (st) styleId = _attr(st, 'val');
   }
   const resolved = _resolveStyle(ctx.styles, styleId, ctx.styleMemo, 0);
+  // Inside a Word content control? ('whole' / 'part', see _ccOf.)
+  const cc = _ccOf(pEl);
   const directPPr = _readParaProps(pPrEl);
   const fmt = { ...ctx.styles.defaultPPr, ...resolved.pPr, ...directPPr };
   const baseRPr = { ...ctx.styles.defaultRPr, ...resolved.rPr };
@@ -981,6 +988,7 @@ function _makeParas(pEl, loc, ctx, model) {
       _seg: { index: si, total },
       baseMarks
     };
+    if (cc) para.cc = cc;
     model.paras.push(para);
     for (const id of fnRefs) model.fnRefOrder.push(id);
     for (const id of enRefs) model.enRefOrder.push(id);
@@ -994,6 +1002,7 @@ function _makeParas(pEl, loc, ctx, model) {
       runs: [], loc, fmt, isHeading, listLabel: null, fnRefs: [], enRefs: [],
       _el: pEl, _seg: { index: 0, total: 1 }, baseMarks
     };
+    if (cc) para.cc = cc;
     model.paras.push(para);
     made.push(para);
   }
@@ -1025,6 +1034,47 @@ function _cellShade(tcPr) {
  * `locOf(row, col)` gives the location of the paragraphs of each cell: the body's tables and the
  * tables of a header or footer (_hfTable) are read the same way.
  */
+/**
+ * The children of `parent` named `name` (w:tr of a table, w:tc of a row), in order, those inside a content
+ * control (w:sdt > w:sdtContent, one inside another too) or an old XML tag (w:customXml) included. Never one of
+ * a nested table: only these wrappers are walked through.
+ */
+function _wrappedChildren(parent, name) {
+  const out = [];
+  const walk = (el) => {
+    for (const c of el.childNodes) {
+      if (c.nodeType !== 1) continue;
+      if (c.localName === name) out.push(c);
+      else if (c.localName === 'customXml') walk(c);
+      else if (c.localName === 'sdt') {
+        for (const k of c.childNodes) if (k.nodeType === 1 && k.localName === 'sdtContent') walk(k);
+      }
+    }
+  };
+  walk(parent);
+  return out;
+}
+
+/**
+ * Is a paragraph inside a Word CONTENT CONTROL? 'whole' when a control wraps it (or its row, its cell, its
+ * table), 'part' when a control wraps some of its words, null otherwise. A control inside one of its text
+ * boxes does not count (the text box's own paragraphs say so). Analyze names it on what it finds there.
+ */
+function _ccOf(pEl) {
+  for (let n = pEl.parentNode; n && n.nodeType === 1; n = n.parentNode) {
+    if (n.localName === 'sdt') return 'whole';
+    if (n.localName === 'txbxContent') break;
+  }
+  for (const s of pEl.getElementsByTagNameNS(W_NS, 'sdt')) {
+    let inBox = false;
+    for (let n = s.parentNode; n && n !== pEl; n = n.parentNode) {
+      if (n.nodeType === 1 && n.localName === 'txbxContent') { inBox = true; break; }
+    }
+    if (!inBox) return 'part';
+  }
+  return null;
+}
+
 function _readTable(child, table, locOf, ctx, model) {
   // Borders: any tblBorders/tcBorders with a real border style?
   const tblPr = child.getElementsByTagNameNS(W_NS, 'tblPr')[0];
@@ -1051,16 +1101,14 @@ function _readTable(child, table, locOf, ctx, model) {
     }
   }
 
-  const trs = [];
-  for (const tc of child.childNodes) {
-    if (tc.nodeType === 1 && tc.localName === 'tr') trs.push(tc);
-  }
+  // The rows, and each row's cells, including those a CONTENT CONTROL (w:sdt) or an old XML tag (w:customXml)
+  // wraps (_wrappedChildren): a repeating section of a form wraps each row in one, and a cell can have its own.
+  // They used to be skipped (only direct children were taken), so their text was not shown, not compared and
+  // could go missing from the translation unnoticed (user's report, 2026-12-11; bench case B-23).
+  const trs = _wrappedChildren(child, 'tr');
   for (let r = 0; r < trs.length; r++) {
     const rowCells = [];
-    const tcs = [];
-    for (const cc of trs[r].childNodes) {
-      if (cc.nodeType === 1 && cc.localName === 'tc') tcs.push(cc);
-    }
+    const tcs = _wrappedChildren(trs[r], 'tc');
     for (let c = 0; c < tcs.length; c++) {
       const tcPr = tcs[c].getElementsByTagNameNS(W_NS, 'tcPr')[0];
       let gridSpan = 1, vMerge = null;
@@ -1645,6 +1693,10 @@ export async function parseDocxModel(file) {
   // only moment the original can be counted.
   let imgCensus = null;
   try { imgCensus = await imageCensus(zip); } catch (_) { imgCensus = null; }
+  // Word CONTENT CONTROLS (<w:sdt>): their text is read as any other, but eLUNa does not process files that
+  // carry them, so the panel warns (utils/docx-content-controls.js).
+  let contentControlCount = 0;
+  try { contentControlCount = await countContentControlsInZip(zip); } catch (_) { contentControlCount = 0; }
 
   const docFile = zip.file('word/document.xml');
   if (!docFile) throw new Error('word/document.xml was not found. Is it a valid DOCX?');
@@ -1970,7 +2022,8 @@ export async function parseDocxModel(file) {
     fnRefCount: model.fnRefOrder.length,
     commentCount: model.comments.length,
     xeCount,
-    chartCount
+    chartCount,
+    contentControlCount
   };
 
   return model;

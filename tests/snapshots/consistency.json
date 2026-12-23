@@ -1,0 +1,96 @@
+{
+ "issues": [
+  {
+   "check": "samesrc",
+   "severity": "warn",
+   "title": "Same source, different translation",
+   "message": "This source sentence is translated differently elsewhere in the document. Here (1 time): \"El Comit\u00e9 adopt\u00f3 el proyecto de resoluci\u00f3n.\"; elsewhere (1 time, the first in the document): \"El Comit\u00e9 aprob\u00f3 el proyecto de resoluci\u00f3n.\". Make them agree: correcting one offers the same change to the repetitions with the same translation. Use Ignore if the difference is intended (a different context).",
+   "sigKey": "samesrc|The Committee adopted the draft resolution.",
+   "srcParaId": 1,
+   "tgtParaId": 1,
+   "srcSpans": [
+    {
+     "start": 0,
+     "end": 43
+    }
+   ],
+   "tgtSpans": [
+    {
+     "start": 0,
+     "end": 43
+    }
+   ]
+  },
+  {
+   "check": "sametgt",
+   "severity": "warn",
+   "title": "Same translation, different source",
+   "message": "This translation is also used for another, different source sentence. Here the source is (1 time): \"The Council reviewed the annual budget.\"; elsewhere (1 time, the first in the document): \"The Council approved the annual budget.\". Two different sentences are not normally translated alike: check that nothing was lost or copied over. Use Ignore if both are right.",
+   "sigKey": "sametgt|El Consejo aprob\u00f3 el presupuesto anual.",
+   "srcParaId": 3,
+   "tgtParaId": 3,
+   "srcSpans": [
+    {
+     "start": 0,
+     "end": 39
+    }
+   ],
+   "tgtSpans": [
+    {
+     "start": 0,
+     "end": 39
+    }
+   ]
+  }
+ ],
+ "findings": [
+  [
+   {
+    "kind": "samesrc",
+    "count": 1,
+    "total": 5,
+    "main": 4,
+    "at": "0:0",
+    "mainAt": "2:0"
+   }
+  ],
+  [
+   {
+    "kind": "samesrc",
+    "count": 1,
+    "total": 4,
+    "main": 2,
+    "at": "2:0",
+    "mainAt": "0:0"
+   },
+   {
+    "kind": "samesrc",
+    "count": 1,
+    "total": 4,
+    "main": 2,
+    "at": "3:0",
+    "mainAt": "0:0"
+   }
+  ],
+  [
+   {
+    "kind": "samesrc",
+    "count": 1,
+    "total": 2,
+    "main": 1,
+    "at": "1:13",
+    "mainAt": "0:15"
+   }
+  ],
+  [
+   {
+    "kind": "sametgt",
+    "count": 1,
+    "total": 3,
+    "main": 2,
+    "at": "2:0",
+    "mainAt": "0:0"
+   }
+  ]
+ ]
+}

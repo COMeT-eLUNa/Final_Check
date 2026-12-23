@@ -35,6 +35,7 @@
   <section id="results" class="results">
     <nav class="tabs">
       <button id="tab-findings" class="tab">Findings <span id="tabFindingsCount" class="count"></span></button>
+      <button id="tab-links" class="tab">Links <span id="tabLinksCount" class="count" title="Links to look at"></span></button>
       <button id="tab-inventory" class="tab">Inventory <span id="tabInventoryCount" class="count"></span></button>
       <button id="tab-audit" class="tab">Audit log <span id="tabAuditCount" class="count"></span></button>
       <div id="findingFilters" class="filters">
@@ -42,9 +43,10 @@
         <select id="fltCat" title="Category"></select>
         <input id="fltText" type="search" placeholder="Filter the findings&#8230;">
         <label class="small-check" title="Show the findings you dismissed"><input type="checkbox" id="fltDismissed"> Dismissed</label>
+        <button id="btnRestore" class="btn small" type="button" title="Bring back every finding dismissed in this document" hidden>Restore all</button>
       </div>
       <div class="export">
-        <button id="btnXlsx" class="btn small" title="Download the report as an Excel workbook (Findings, Audit log, Inventory)">Excel</button>
+        <button id="btnXlsx" class="btn small" title="Download the report as an Excel workbook (Findings, Links, Audit log, Inventory)">Excel</button>
         <button id="btnHtml" class="btn small" title="Download the report as a web page">HTML</button>
       </div>
     </nav>
@@ -54,6 +56,22 @@
         <tbody id="findingsBody"></tbody>
       </table>
       <p id="emptyFindings" class="muted empty"></p>
+    </div>
+    <div id="panel-links" class="panel" hidden>
+      <div class="lk-bar">
+        <div id="linkCounts" class="lk-counts"></div>
+        <div class="lk-tools">
+          <span id="linkTableInfo" class="lk-table" hidden><span id="linkTableName"></span> <button id="btnLinkTableOff" class="btn small" type="button" title="Stop using this link table">&#215;</button></span>
+          <button id="btnLinkTable" class="btn small" type="button" title="A spreadsheet with the Spanish address of each link (words, original address, Spanish address): the one Export links writes, here or in COMeT. It is used for this document only.">Import link table&#8230;</button>
+          <input type="file" id="linkTableFile" accept=".xlsx,.xls,.ods,.csv,.tsv,.txt" hidden>
+          <button id="btnLinksExport" class="btn small" type="button" title="Download the links of the original as an Excel table, to fill in the Spanish addresses. COMeT's Final Check reads it too.">Export links</button>
+        </div>
+      </div>
+      <table class="grid links">
+        <thead><tr><th class="c-n">#</th><th class="lk-side"><span class="src-lang-name">English</span> link</th><th class="lk-side">Spanish link</th><th class="lk-state">State</th><th class="c-loc">Location</th><th class="lk-act"></th></tr></thead>
+        <tbody id="linksBody"></tbody>
+      </table>
+      <p id="emptyLinks" class="muted empty"></p>
     </div>
     <div id="panel-inventory" class="panel" hidden>
       <p class="muted">Structural inventory of both documents. A difference is not always an error (a heading style used on one side only), but every one deserves a look.</p>
@@ -75,6 +93,7 @@
         <span class="pane-title">Original</span>
         <select id="srcLang" title="Language of the original"></select>
         <span class="file-name"></span>
+        <button class="cc-chip" type="button" hidden></button>
         <span class="file-info muted"></span>
         <button class="btn small pane-open" title="Choose the original (.docx)">Open&#8230;</button>
         <input type="file" accept=".docx" hidden>
@@ -88,6 +107,7 @@
       <div class="pane-head">
         <span class="pane-title">Spanish translation</span>
         <span class="file-name"></span>
+        <button class="cc-chip" type="button" hidden></button>
         <span class="file-info muted"></span>
         <button class="btn small pane-open" title="Choose the Spanish translation (.docx)">Open&#8230;</button>
         <input type="file" accept=".docx" hidden>
@@ -105,20 +125,24 @@
     <ol>
       <li>Drop the original (.docx) on the left preview and the Spanish translation (.docx) on the right one, or both at once on either side. <em>Open&#8230;</em> does the same.</li>
       <li>Choose the language of the original (English by default). When the text looks like another language a banner suggests it; the app never changes it by itself.</li>
-      <li>Click <strong>Analyze</strong>. Click a finding to see both paragraphs side by side; <strong>&#215;</strong> dismisses it (it stays out of the report; tick <em>Dismissed</em> to see it again).</li>
+      <li>Click <strong>Analyze</strong>. Click a finding to see both paragraphs side by side; <strong>&#215;</strong> dismisses it (it stays out of the report; tick <em>Dismissed</em> to see it again). What you dismiss is remembered in this browser while its two paragraphs stay as they are, also when you load a corrected translation.</li>
       <li>Download the report as <strong>Excel</strong> or <strong>HTML</strong>. Corrections are made by hand in Word: Final Check never changes your files.</li>
     </ol>
     <h3>What it checks</h3>
-    <p>Figures and number formats, currencies, dates, ordinals and Roman numerals, numbering sequences (in the original too), paragraphs, sentences, footnotes and tables, list order, UN document symbols byte for byte and the documents their links open, the title page and the corner symbol, web links, signs, reference lists and names on sanctions lists, untranslated text, doubled words, brackets and quotation marks, spacing, and consistency (the same sentence translated two ways). <strong>Checks</strong> lists them, each with an explanation, and switches any of them off.</p>
+    <p>Figures and number formats, currencies, dates, ordinals and Roman numerals, numbering sequences (in the original too), paragraphs, sentences, footnotes and tables, list order, UN document symbols byte for byte and the documents their links open, the title page and the corner symbol, web links (and the link table, if you load one), signs, reference lists and names on sanctions lists, untranslated text, doubled words, brackets and quotation marks, spacing, and consistency (the same sentence translated two ways). <strong>Checks</strong> lists them, each with an explanation, and switches any of them off.</p>
     <p>Left out on purpose: the running page headers and footers (page numbers, job numbers; the title page is checked), the table of contents and lists of annexes (their titles are checked where they stand), and a part left in the original's language, such as annexes circulated as submitted (one finding says where it starts).</p>
     <h3>Tabs</h3>
-    <p><strong>Findings</strong>: errors (red) and warnings (amber), filtered by severity, category or text. <strong>Inventory</strong>: what each file holds (paragraphs, tables, notes, pictures, links, symbols...), differences in red. <strong>Audit log</strong>: a second look at the risky places (symbols, title page, sanctions names, money, casualty figures, every figure).</p>
+    <p><strong>Findings</strong>: errors (red) and warnings (amber), filtered by severity, category or text. <strong>Links</strong>: every web link of the original beside the one of the translation, with what differs; <em>Compare</em> opens both pages side by side. <strong>Inventory</strong>: what each file holds (paragraphs, tables, notes, pictures, links, symbols...), differences in red. <strong>Audit log</strong>: a second look at the risky places (symbols, title page, sanctions names, money, casualty figures, every figure).</p>
+    <h3>Link table</h3>
+    <p><em>Export links</em> (tab Links) writes an Excel table with every link of the original. Fill in the column <em>Spanish address</em> (an empty cell: nothing to change) and load it with <em>Import link table</em>: every link of the translation that opens another address than the one you wrote is then reported. COMeT's Final Check writes and reads the same table. Final Check never guesses an address, and a web page cannot test whether other sites answer: COMeT's <em>Check links</em> does that.</p>
+    <h3>Keys</h3>
+    <p><strong>&#8595; &#8593;</strong>: next and previous finding. <strong>Delete</strong>: dismiss it. On words selected in a preview, <strong>F4</strong> searches UNTERM and <strong>F9</strong> eLUNa Search (both send the selected words to those sites).</p>
     <h3>Pages</h3>
     <p>A .docx has no fixed pages. To see the page of the original each finding is on, give the PDF of the original: <em>PDF for pages&#8230;</em> on the original's preview, or drop it there.</p>
     <h3>Reference lists</h3>
     <p>A built-in list of the Member States (United Nations short names in the six languages) is on by default; it was compiled to be reviewed: download it, correct it and load it as your own list. Load lists of your own (country names, programme items, titles) from Excel, .csv or .txt.</p>
     <h3>Privacy</h3>
-    <p>Everything runs in this browser. No document leaves the computer; lists and settings are kept in this browser only. Installed as an app (address bar &#8594; Install), it also works offline.</p>
+    <p>Everything runs in this browser. No document leaves the computer; lists, settings, link tables and what you dismissed are kept in this browser only. Installed as an app (address bar &#8594; Install), it also works offline.</p>
   </div>
 </dialog>
 

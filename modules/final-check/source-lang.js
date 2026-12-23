@@ -1,5 +1,6 @@
 /**
- * source-lang.js - What Final Check needs to know about the language of the ORIGINAL (Final_Check app).
+ * source-lang.js - What Final Check needs to know about the language of the ORIGINAL (ported from the
+ * stand-alone Final Check app, COMeT-eLUNa/Final_Check, 2026-12-12).
  *
  * The target is always Spanish. The original can be any of the other official UN languages:
  * English (the default), French, Russian, Chinese or Arabic. COMeT's engine (checks.js) was written for

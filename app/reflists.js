@@ -57,7 +57,7 @@ function _rowsOfText(text) {
 }
 
 /** The rows of a file (an array of arrays of cells). */
-async function _rowsOfFile(file) {
+export async function readSheetRows(file) {
   const name = (file.name || '').toLowerCase();
   if (/\.(xlsx|xlsm|xls|ods)$/.test(name)) {
     if (typeof XLSX === 'undefined') throw new Error('The spreadsheet library did not load.');
@@ -109,7 +109,7 @@ export async function saveLists(lists) {
 
 /** Reads a file into a new list (not saved yet). */
 export async function listFromFile(file) {
-  const rows = await _rowsOfFile(file);
+  const rows = await readSheetRows(file);
   const { columns, entries } = listFromRows(rows);
   if (!entries.length) throw new Error('No usable rows: the file needs a Spanish column and a column of the original (or wrong forms).');
   return {

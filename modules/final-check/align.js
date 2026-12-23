@@ -87,11 +87,11 @@ const _LEADING_MARKER_RE = /^\s*(?:\(?\d{1,3}[.)]|\(?[a-z]\)|\(?[ivxlcdm]{1,6}\)
 function _features(para) {
   let text = (para.text || '').trim();
   text = text.replace(_LEADING_MARKER_RE, '');
-  // Final_Check: and a label written the Arabic, Chinese or Russian way ("11 -", "(\u0623)").
+  // And a label written the Arabic, Chinese or Russian way ("11 -", "(\u0623)").
   const fl = foreignLabel(text);
   if (fl && fl.start < 4) text = text.slice(fl.end).trim();
   return {
-    // Final_Check: measured in "Spanish letters" (source-lang.js): a Chinese character counts as four, so a
+    // Measured in "Spanish letters" (source-lang.js): a Chinese character counts as four, so a
     // Chinese paragraph and its Spanish translation measure alike. Latin text measures its plain length.
     len: effectiveLength(text),
     tokens: invariantTokens(text),
@@ -423,7 +423,7 @@ export function alignModels(src, tgt) {
   };
   const srcBody = bodyOf(src);
   const tgtBody = bodyOf(tgt);
-  // Final_Check: EMPTY paragraphs are left out of the DP and paired afterwards, in order, between the paragraphs
+  // EMPTY paragraphs are left out of the DP and paired afterwards, in order, between the paragraphs
   // with text paired around them. They carry nothing to align on, and one side's spacing (an empty paragraph
   // between every signature of the cover letter of an Arabic original, none in the Spanish) made the DP pair
   // every name with the empty line before it; the shift ran through the whole report.
@@ -450,7 +450,7 @@ export function alignModels(src, tgt) {
   _reconcileSplits(tgtBody, srcBody, tgtToSrc, srcToTgt);
 
   // 2. Tables: ROWS by DP, cells by coordinates.
-  // Final_Check: TABLES by DP too, over their text (figures, symbols and names are the anchors), no longer by
+  // TABLES by DP too, over their text (figures, symbols and names are the anchors), no longer by
   // document order: one table more on one side (a contents table split in two) shifted every table after it.
   const tablePairs = [];
   const tSig = (model) => { const rs = _rowSignature(model); return (t) => ({ id: -1, text: t.rows.map(r => rs(r).text).join(' || ').slice(0, 3000), isHeading: false, listLabel: null }); };
@@ -485,7 +485,7 @@ export function alignModels(src, tgt) {
     // the row's cell texts: the figures of a budget table are identical on both
     // sides, so they act as strong anchors and the asymmetry stays where it
     // really is.
-    // Final_Check: the same row can be ONE row on one side, its cells holding two paragraphs each ("Belgium" /
+    // The same row can be ONE row on one side, its cells holding two paragraphs each ("Belgium" /
     // "Euroclear Bank SA/NV"), and TWO rows on the other, the first cell merged down (vMerge). Rows are then
     // grouped (a row whose first cell continues the merge belongs to the row above) and the groups aligned,
     // when that brings the two tables closer.
@@ -508,7 +508,7 @@ export function alignModels(src, tgt) {
         for (let k = 0; k < sParas.length; k++) record(sParas[k], tParas[k], 1);
         return;
       }
-      // Final_Check: a cell written as SEVERAL paragraphs on one side and ONE on the other ("Ilyushin
+      // A cell written as SEVERAL paragraphs on one side and ONE on the other ("Ilyushin
       // IL-76TD" / "[EX-76005]" / "[0063471147]" against "Ilyushin IL-76TD [EX-76005] [0063471147]") is
       // the same text laid out differently: every paragraph of the first goes to that one.
       const full = (list) => list.filter(p => (p.text || '').trim());

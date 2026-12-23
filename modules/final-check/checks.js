@@ -28,12 +28,13 @@ import { findLists, isInSomeOrder, isAlphabetical, alphabeticalOrder, applyOrder
 import { findInconsistencies } from './consistency.js';
 import { checkFormatting, hasComposedRef } from '../../core/number-format-es.js';
 import { spelledNumberFacts } from '../../core/number-words.js';
+import { changedParts } from './changed.js';
 import { smallNumberStyleFindings } from '../../core/number-style-es.js';
 import { checkSubsectionMarks } from '../../core/subsection-marks-es.js';
 import { checkSectionRefs, leadingLabel } from '../../core/section-refs.js';
 import { checkCurrency } from '../../core/currency-es.js';
 import { urlSpans, overlapsUrl } from '../../core/url-spans.js';
-// Final_Check: the original can be English, French, Russian, Chinese or Arabic (source-lang.js).
+// The original can be English, French, Russian, Chinese or Arabic (source-lang.js).
 import { toEnNumerals, numberProfile, sourceWordHits, effectiveLength, foreignLabel, langInfo } from './source-lang.js';
 
 // ------------------------------------------------------------------
@@ -121,7 +122,7 @@ function _tokenValue(raw, lang) {
 export function extractNumbers(text, lang, prof) {
   const out = [];
   if (!text || !/\d/.test(text)) return out;
-  // Final_Check: `prof` (source-lang.js numberProfile) reads an original in another language: its own
+  // `prof` (source-lang.js numberProfile) reads an original in another language: its own
   // magnitude words and ordinals, no English times, and stretches to skip (a Chinese month). The text
   // must already carry English numerals (toEnNumerals), so `lang` is 'en'.
   const skipSpans = [];
@@ -258,13 +259,13 @@ function _timeCovered(fact, tgtText) {
 // as content: the source may type it by hand while the target auto-generates
 // it (invisible to the text), which would produce a spurious "missing figure".
 const _LEADING_MARKER_RE = /^\s*(?:\(?\d{1,3}[.)]|\(?[a-z]\)|\(?[ivxlcdm]{1,6}\))[ \t ]+/;
-/** Final_Check: how a note is called in a report: its number, or its own mark ("*") when it has one. */
+/** How a note is called in a report: its number, or its own mark ("*") when it has one. */
 function _noteName(fn) { return fn ? (fn.num !== null && fn.num !== undefined ? String(fn.num) : (fn.mark || '*')) : ''; }
 
 function _leadingMarkerLen(text) {
   const m = (text || '').match(_LEADING_MARKER_RE);
   if (m) return m[0].length;
-  // Final_Check: a label the way Arabic, Chinese or Russian write it ("11 -", "(\u0623)", "\u4e00.").
+  // A label the way Arabic, Chinese or Russian write it ("11 -", "(\u0623)", "\u4e00.").
   const fl = foreignLabel(text || '');
   if (fl && fl.start < 4) { const ws = /^[ \t\u00a0]*/.exec((text || '').slice(fl.end)); return fl.end + (ws ? ws[0].length : 0); }
   return 0;
@@ -286,7 +287,7 @@ function _numberCovered(srcFact, tgtFacts) {
     const a = srcFact.value, b = tf.value;
     if (a === b) return true;
     if (a !== 0 && Math.abs(a - b) / Math.abs(a) < 1e-9) return true;
-    // Final_Check: an Arabic figure whose group order is ambiguous ("120 450") has two readings.
+    // An Arabic figure whose group order is ambiguous ("120 450") has two readings.
     if (srcFact.alt !== undefined && srcFact.alt !== null) {
       const c = srcFact.alt * (srcFact.magnitude || 1);
       if (c === b || (c !== 0 && Math.abs(c - b) / Math.abs(c) < 1e-9)) return true;
@@ -296,7 +297,7 @@ function _numberCovered(srcFact, tgtFacts) {
 }
 
 /**
- * Final_Check: the figures of a SOURCE paragraph in any of the five originals, with the offsets of the
+ * The figures of a SOURCE paragraph in any of the five originals, with the offsets of the
  * text as it is (toEnNumerals keeps the length). English goes exactly the way it always went.
  */
 function _sourceNumbers(text, srcLang) {
@@ -311,7 +312,7 @@ function _sourceNumbers(text, srcLang) {
 }
 
 /**
- * Final_Check: the small figures (1-10) a SOURCE paragraph writes in figures, by value:
+ * The small figures (1-10) a SOURCE paragraph writes in figures, by value:
  * { any, label (a capitalised word right before: "Action 10"), ordinal ("3rd", "1er", "21-\u0439") }.
  */
 function _sourceFigures(text, srcLang) {
@@ -338,10 +339,27 @@ function _sourceFigures(text, srcLang) {
   return out;
 }
 
-/** Final_Check: a source text with its figures written the English way (same length), for the format rules. */
+/** A source text with its figures written the English way (same length), for the format rules. */
 function _enNumeralsOf(text, srcLang) {
   if (!srcLang || srcLang === 'en') return text;
   return toEnNumerals(text, srcLang).text;
+}
+
+/** 2977000 -> "2 977 000". */
+const _plainFigure = (v) => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+
+/** The middle of translation length / original length over the paragraphs of 80 letters or more; with few of
+ *  them, what is usual from that language. */
+function _usualRatio(src, tgt, alignment, srcLang) {
+  const v = [];
+  for (const [s, t] of alignment.srcToTgt) {
+    if (t === null || t === undefined || !src.paras[s] || !tgt.paras[t]) continue;
+    const a = effectiveLength(src.paras[s].text || ''), b = effectiveLength(tgt.paras[t].text || '');
+    if (a >= 80 && b) v.push(b / a);
+  }
+  if (v.length < 12) return ({ fr: 0.95, ru: 1.02, ar: 1.03 })[srcLang] || 1.13;
+  v.sort((a, b) => a - b);
+  return Math.min(1.4, Math.max(0.7, v[v.length >> 1]));
 }
 
 // ------------------------------------------------------------------
@@ -601,7 +619,7 @@ function _spacingFindings(text) {
     // straight into the next one ("...en 2025.El Comite") is the very defect
     // this rule is for.
     if (/[A-Za-z\u00c0-\u024f]/.test(m[1]) && m[1] === m[1].toUpperCase()) continue;
-    // Final_Check: a UN sales number ("Sales No. E.96.IV.13", "S.96.IV.13") is one code, not two sentences.
+    // A UN sales number ("Sales No. E.96.IV.13", "S.96.IV.13") is one code, not two sentences.
     if (/^[A-Z]\.\d{2}\.[IVXL]+\./.test(text.slice(Math.max(0, m.index - 2)))) continue;
     // "secc. 17.B", "27.F": figures and ONE capital letter that is not the start
     // of a word are a numbered reference (a section, a part), not two sentences.
@@ -702,7 +720,7 @@ function _labelOf(para) {
     const m = (para.text || '').match(_TEXT_LABEL_RE);
     if (m) raw = m[1];
     else {
-      // Final_Check: a label the way Chinese, Arabic or Russian write it (source-lang.js).
+      // A label the way Chinese, Arabic or Russian write it (source-lang.js).
       const fl = foreignLabel(para.text || '');
       if (fl) return { kind: fl.kind, value: fl.value, text: fl.text };
     }
@@ -798,7 +816,7 @@ export function signsOf(text) {
   _SIGN_RE.lastIndex = 0;
   let m;
   while ((m = _SIGN_RE.exec(t))) {
-    // Final_Check: the forms of a tick (and of a cross) are one sign: an Arabic original ticks a table with
+    // The forms of a tick (and of a cross) are one sign: an Arabic original ticks a table with
     // "\u221a", the Spanish with "\u2714" (S/2024/914: 98 cards).
     const k = _SIGN_SAME[m[0]] || m[0];
     if (!out.has(k)) out.set(k, []);
@@ -817,8 +835,14 @@ export function paragraphLinks(para) {
     const t = r.t || '';
     if (r.link && t) {
       const hit = byUrl.get(r.link);
-      if (hit) { hit.text += t; hit.end = pos + t.length; }
-      else byUrl.set(r.link, { url: r.link, text: t, start: pos, end: pos + t.length });
+      // `parts`: each stretch of the link on its own (the same address twice in
+      // a paragraph gives one entry whose `text` joins both stretches).
+      if (hit) {
+        const last = hit.parts[hit.parts.length - 1];
+        if (last.end === pos) { last.text += t; last.end = pos + t.length; }
+        else hit.parts.push({ text: t, start: pos, end: pos + t.length });
+        hit.text += t; hit.end = pos + t.length;
+      } else byUrl.set(r.link, { url: r.link, text: t, start: pos, end: pos + t.length, parts: [{ text: t, start: pos, end: pos + t.length }] });
     }
     pos += t.length;
   }
@@ -834,11 +858,29 @@ export function paragraphLinks(para) {
  */
 export function locateLinkText(text, linkText) {
   const QUOTES = /[\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]/g;
+  // Hyphens and spaces written differently in the two files are the same here
+  // (user's report, 2026-12-18: "EC-86/DEC.9" with a non-breaking hyphen in one
+  // of them was never linked): one character for one, so the offsets hold.
+  const same = (x) => x.replace(QUOTES, '"').replace(/[\u2010\u2011\u2012\u2013\u2212]/g, '-').replace(/[\u00a0\u202f\u2007]/g, ' ');
   const core = String(linkText || '').replace(/^[\s\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]+|[\s\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]+$/g, '');
   if (core.length < 3) return null;
-  const hay = String(text || '').replace(QUOTES, '"');
-  const at = hay.indexOf(core.replace(QUOTES, '"'));
+  const hay = same(String(text || ''));
+  const at = hay.indexOf(same(core));
   return at === -1 ? null : { start: at, end: at + core.length };
+}
+
+/**
+ * How many times a paragraph links an address (`link` as paragraphLinks gives it): its stretches, those with only
+ * blanks or signs between them (no letter, no figure) counted as one, unless they are the same words again.
+ */
+export function linkTimes(para, link) {
+  const parts = (link && link.parts) || [];
+  const text = (para && para.text) || '';
+  let n = parts.length ? 1 : 0;
+  for (let k = 1; k < parts.length; k++) {
+    if (parts[k].text.trim() === parts[k - 1].text.trim() || /[\p{L}\p{N}]/u.test(text.slice(parts[k - 1].end, parts[k].start))) n++;
+  }
+  return Math.max(1, n);
 }
 
 const _sameUrl = (a, b) => String(a || '').trim().replace(/[\/.]+$/, '') === String(b || '').trim().replace(/[\/.]+$/, '');
@@ -858,12 +900,17 @@ const _sameUrl = (a, b) => String(a || '').trim().replace(/[\/.]+$/, '') === Str
  * A user's report (2026-11-16): the counters read 15 / 20 and Analyze said
  * nothing, so the five extra links could not be accounted for.
  *
+ * An address the original links SEVERAL TIMES in a paragraph and the translation links fewer times is `fewer`
+ * (audit, 2026-12-23: the links summary counted it as missing and Analyze said nothing). A link cut by a space or
+ * a sign with no link is one link.
+ *
  * @returns {{ missing: Array<{srcParaId,tgtParaId,link}>,
+ *             fewer: Array<{srcParaId,tgtParaId,link,want,have}>,
  *             extra: Array<{tgtParaId, srcParaIds, link, kind}> }}
  */
 export function linkBalance(src, tgt, alignment) {
-  const missing = [], extra = [];
-  if (!src || !tgt || !alignment || !alignment.srcToTgt) return { missing, extra };
+  const missing = [], extra = [], fewer = [];
+  if (!src || !tgt || !alignment || !alignment.srcToTgt) return { missing, extra, fewer };
   const srcOf = new Map();                 // target paragraph -> its source paragraphs
   for (const [sid, tid] of alignment.srcToTgt) {
     if (tid === null || tid === undefined) continue;
@@ -880,7 +927,13 @@ export function linkBalance(src, tgt, alignment) {
     // Missing: a link of the original the target has neither linked nor written.
     const lost = [];
     for (const { sp, l } of sl) {
-      if (tl.some(t => _sameUrl(t.url, l.url))) continue;
+      const twin = tl.find(t => _sameUrl(t.url, l.url));
+      if (twin) {
+        const want = linkTimes(sp, l), have = linkTimes(tp, twin);
+        // Several paragraphs of the original in one of the translation: their links add up, so none is judged alone.
+        if (want > have && sps.length === 1) fewer.push({ srcParaId: sp.id, tgtParaId: tp.id, link: l, want, have });
+        continue;
+      }
       const bare = String(l.url).trim().replace(/[\/.]+$/, '');
       if (bare && tText.indexOf(bare) !== -1) continue;
       lost.push({ srcParaId: sp.id, tgtParaId: tp.id, link: l });
@@ -900,7 +953,7 @@ export function linkBalance(src, tgt, alignment) {
     const paid = lost.length - replace;
     for (let k = paid; k < lost.length; k++) missing.push(lost[k]);
   }
-  return { missing, extra };
+  return { missing, extra, fewer };
 }
 
 /**
@@ -923,7 +976,7 @@ export function linkBalance(src, tgt, alignment) {
  */
 export function* runChecksStaged(src, tgt, alignment, opts) {
   const issues = [];
-  // Final_Check: the language of the original ('en' unless the app says otherwise).
+  // The language of the original ('en' unless the app says otherwise).
   const srcLang = (opts && opts.srcLang) || 'en';
   const srcSrx = langInfo(srcLang).srx;
   const srcName = langInfo(srcLang).name;
@@ -1415,11 +1468,12 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       const spelledSrc = (srcLang === 'en' ? spelledNumberFacts(para.text, 'en') : [])
         .filter(sw => !digitFacts.some(df => df.value === sw.value));
       const srcFacts = digitFacts.concat(spelledSrc);
+      const reported = [];
       for (const sf of srcFacts) {
         if (sf.start < markerLen) continue;   // list number, not content
         if (_isSkippableNumber(sf)) continue; // 0..10 often written out in ES
         if (_numberCovered(sf, neighborhood)) continue;
-        // Final_Check: a long number glued into an address on the other side ("status/1812827604816151007").
+        // A long number glued into an address on the other side ("status/1812827604816151007").
         if (/^\d{7,}$/.test(String(sf.raw || '')) && tgtText.indexOf(sf.raw) !== -1) continue;
 
         // Softer verdict when the number exists somewhere else in the target
@@ -1443,6 +1497,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
           message = 'The figure "' + label + '" from the source does not appear in the target in any equivalent form (Spanish conversions of thousands, decimals and magnitudes are accepted: billion = mil millones, trillion = billon).';
         }
 
+        reported.push({ start: sf.start, end: sf.end });
         add({
           check: 'numbers',
           severity: (sf.spelled || elsewhere) ? 'warn' : 'error',
@@ -1452,6 +1507,34 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
           srcParaId: para.id,
           tgtParaId: tgtId,
           srcSpans: [{ start: sf.start, end: sf.end }],
+          excerpt: _excerpt(para.text, 140)
+        });
+      }
+
+      // What CHANGED inside the paragraph: a reference, a month, a figure, a small number (changed.js).
+      const near = (m, id) => [m.paras[id - 1], m.paras[id + 1]].filter(Boolean).map(p => p.text || '').join('\n');
+      const sNear = _enNumeralsOf(near(src, para.id), srcLang), tNear = near(tgt, tp.id);
+      let parts = [];
+      try {
+        parts = changedParts({ sText: para.text || '', tText: tp.text || '', sNum: _enNumeralsOf(para.text || '', srcLang), sAround: sNear, tAround: tNear, srcLang,
+          sFacts: srcFacts, tFacts: tgtFactsByPara.get(tp.id) || [],
+          sNearFacts: extractNumbers(sNear, 'en'), tNearFacts: (tgtFactsByPara.get(tp.id - 1) || []).concat(tgtFactsByPara.get(tp.id + 1) || []),
+          sGuards: _protectedSpans(para.text || ''), tGuards: _protectedSpans(tp.text || ''), sSkip: markerLen, tSkip: _leadingMarkerLen(tp.text) });
+      } catch (_) { parts = []; }
+      for (const c of parts) {
+        if (reported.some(r => c.s.start < r.end && c.s.end > r.start)) continue;   // "Missing figure" said it
+        const what = { ref: 'Reference', month: 'Month', figure: 'Figure', small: 'Small number' }[c.kind];
+        add({
+          check: 'numbers',
+          severity: c.scale ? 'error' : 'warn',
+          title: c.scale ? 'Same digits, another value: "' + c.s.raw + '" -> "' + c.t.raw + '"' : what + ' changed? "' + c.s.raw + '" -> "' + c.t.raw + '"',
+          sigKey: 'chg-' + c.kind + '@' + c.s.start,
+          message: c.scale ? 'The source says ' + _plainFigure(c.scale[0]) + ' and the target ' + _plainFigure(c.scale[1]) + ': a decimal sign was read as a thousands separator, or the other way round.'
+            : 'This paragraph says "' + c.s.raw + '" in the source and not in the target, which says "' + c.t.raw + '" where the source does not. Check it.',
+          srcParaId: para.id,
+          tgtParaId: tgtId,
+          srcSpans: [{ start: c.s.start, end: c.s.end }],
+          tgtSpans: [{ start: c.t.start, end: c.t.end }],
           excerpt: _excerpt(para.text, 140)
         });
       }
@@ -1493,7 +1576,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       const srcSpans = Array.isArray(res.sourceHighlights) && res.sourceHighlights.length ? res.sourceHighlights : null;
       const badText = tgtSpans ? tText.slice(tgtSpans[0].start, tgtSpans[0].end).trim() : '';
 
-      // Final_Check: a run of digits the ORIGINAL also writes without separators is a code, not a quantity (an
+      // A run of digits the ORIGINAL also writes without separators is a code, not a quantity (an
       // IMO number "9889930", a model "Rafnar 1100", a serial number): an English quantity would be grouped
       // ("2,706"). And a time the translation follows with "horas" ("entre las 17.15 y las 18.00 horas").
       if (tgtSpans && tgtSpans.length === 1) {
@@ -1602,7 +1685,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       let refs = null;
       try { refs = checkSectionRefs(sp.text, tp.text, { leading: false }); } catch (_) { refs = null; }
       for (const f of (refs ? refs.findings : [])) {
-        // Final_Check: Arabic and Chinese write "annex I", "chap. III", "(XXV)" in words ("\u0627\u0644\u0645\u0631\u0641\u0642 \u0627\u0644\u0623\u0648\u0644",
+        // Arabic and Chinese write "annex I", "chap. III", "(XXV)" in words ("\u0627\u0644\u0645\u0631\u0641\u0642 \u0627\u0644\u0623\u0648\u0644",
         // "\u9644\u4ef6\u4e00", "(\u062f-25)"): a Roman numeral of the translation is not "missing" from them.
         if ((srcLang === 'ar' || srcLang === 'zh') && /^Reference not in the source/.test(f.title) &&
             /^Reference not in the source: "?[IVXLCDM]+"?$/.test(f.title.trim())) continue;
@@ -1622,14 +1705,14 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         // A REAL label only: Word's automatic numbering, or one written in the text with its "." or
         // ")" ("F.", "IV.", "a)"). _labelOf alone also takes a bare figure before a tab ("12\t"),
         // which is fine when both sides are compared ('anchors') but not when one side is enough.
-        const realLabel = (p) => ((p.listPrefix || p.listMarker || leadingLabel(p.text) || foreignLabel(p.text || '')) ? _labelOf(p) : null); // Final_Check: foreign labels count
+        const realLabel = (p) => ((p.listPrefix || p.listMarker || leadingLabel(p.text) || foreignLabel(p.text || '')) ? _labelOf(p) : null); // Foreign labels count
         const sl = realLabel(sp), tl = realLabel(tp);
         const ambiguous = (l) => l.kind === 'letter' && /^[IVXLCDM]$/.test(l.text);
         const sameKind = (a, b) => a.kind === b.kind ||
           (ambiguous(a) && b.kind === 'roman') || (ambiguous(b) && a.kind === 'roman');
         let lab = null;
         if (tl && !sl) lab = { title: 'Label only in the target: "' + tl.text + '"', message: 'The target paragraph is labelled "' + tl.text + '" and the source paragraph has no label. It may be the end of a reference such as "sect. 27.F." cut off from the paragraph above.' };
-        // Final_Check: an Arabic table note "(\u0623)" is the Spanish raised note letter ("a Enumerados por orden...").
+        // An Arabic table note "(\u0623)" is the Spanish raised note letter ("a Enumerados por orden...").
         else if (sl && !tl && sl.kind === 'letter' && tp.runs && tp.runs[0] && tp.runs[0].sup &&
                  new RegExp('^\\s*' + sl.text.toLowerCase() + '\\b', 'i').test(tp.text)) lab = null;
         else if (sl && !tl) lab = { title: 'Label only in the source: "' + sl.text + '"', message: 'The source paragraph is labelled "' + sl.text + '" and the target paragraph has no label.' };
@@ -1684,7 +1767,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       const srcFig = _sourceFigures(sp ? sp.text : '', srcLang);
       for (const f of smallNumberStyleFindings(tp.text)) {
         if (f.start < markerLen) continue;
-        // Final_Check: the ORIGINAL as the judge. English (and the other originals) spell one to nine out
+        // The ORIGINAL as the judge. English (and the other originals) spell one to nine out
         // too, so a figure 1-9 it keeps is a label or a technical value ("Action 1", "Goal 9", "vol. 1"),
         // which the translation keeps as well; 10 only when a capitalised label introduces it
         // ("Action 10"), and an ordinal when the original writes it in figures ("3rd plenary meeting").
@@ -1714,13 +1797,17 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
   if (opts.sentences) {
     const segEn = new SrxSegmenter(srcSrx, { afterClosers: true });
     const segEs = new SrxSegmenter('ES', { afterClosers: true });
+    // How long the translation usually is, in THIS document: the middle ratio of its paragraphs. Measured on real
+    // pairs (audit, 2026-12-23) hardly any goes under 0.75 of it from English, 0.6 from the other languages.
+    const usual = _usualRatio(src, tgt, alignment, srcLang);
+    const cutAt = srcLang === 'en' ? 0.75 : 0.6;
     for (const para of src.paras) {
       const tgtId = alignment.srcToTgt.get(para.id);
       if (tgtId === null || tgtId === undefined) continue;
       const tp = tgt.paras[tgtId];
       const sText = para.text.trim();
       const tText = tp.text.trim();
-      // Final_Check: lengths in "Spanish letters" (a Chinese character counts as four), the same for English.
+      // Lengths in "Spanish letters" (a Chinese character counts as four), the same for English.
       const sLen = effectiveLength(sText);
       if (sLen < 60 || !tText) continue;
 
@@ -1736,6 +1823,22 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
           severity: (sCount - tCount >= 2 || ratio < 0.5) ? 'error' : 'warn',
           title: 'Possibly omitted sentence',
           message: 'The source paragraph has ' + sCount + ' sentences and the target only ' + tCount + ', and the target is unusually short (' + Math.round(ratio * 100) + '% of the source length). A sentence may be missing.',
+          srcParaId: para.id,
+          tgtParaId: tgtId,
+          srcSpans: null,
+          excerpt: _excerpt(sText, 140)
+        });
+        continue;
+      }
+      // The same number of sentences, but far shorter than this document's translations are: a part of a sentence
+      // left out, or a paragraph cut in the middle.
+      if (sLen >= 120 && ratio < usual * cutAt) {
+        add({
+          check: 'sentences',
+          severity: ratio < usual * 0.45 ? 'error' : 'warn',
+          title: 'Translation unusually short: text missing?',
+          sigKey: 'short',
+          message: 'The target has ' + Math.round(ratio * 100) + '% of the length of the source, and the paragraphs of this document usually have about ' + Math.round(usual * 100) + '%. Part of the text may be missing.',
           srcParaId: para.id,
           tgtParaId: tgtId,
           srcSpans: null,
@@ -1786,7 +1889,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       // (a) The translation IS the source. Short texts are excluded on
       // purpose: a proper name, an acronym, a heading like "Total" or a
       // reference are identical on both sides and always will be.
-      // Final_Check: nor an address, nor a NAME ("B. Abd Al-Rahman Salim Ibrahim Al-Milad (LYi.026)"): every
+      // Nor an address, nor a NAME ("B. Abd Al-Rahman Salim Ibrahim Al-Milad (LYi.026)"): every
       // word of it capitalised but for particles.
       const idBare = tText.replace(/^(?:\(?[0-9A-Za-z]{1,4}[.)])\s+/, '');
       const nameLike = !/(?:^|[\s(])(?![Aa]l\b|[Bb]in\b|[Bb]en\b|[Dd][aeiu]?\b|[Dd]el\b|[Vv]an\b|[Vv]on\b|[Ll]a\b|[Ee]l\b|[Aa]nd\b|[Oo]f\b)\p{Ll}/u.test(idBare.replace(/\([^)]*\)/g, ' '));
@@ -1811,7 +1914,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       // count means what it says. Three of them is the threshold: one or two
       // can be a citation, a name or an acronym expansion.
       const bare = _stripQuoted(tText);
-      // Final_Check: another original leaves ITS words behind. Russian, Chinese and Arabic are told by their
+      // Another original leaves ITS words behind. Russian, Chinese and Arabic are told by their
       // script, which Spanish never uses (a short paragraph is enough); French by its own function words.
       if (srcLang !== 'en') {
         const fh = sourceWordHits(tp.text || '', srcLang);
@@ -1938,7 +2041,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         { open: '\u00ab', close: '\u00bb', what: 'angle quotation marks (\u00ab \u00bb)' },
         { open: '\u201c', close: '\u201d', what: 'curly quotation marks' }
       ]) {
-        // Final_Check: a mark right after a figure is the seconds or inches sign ("32\u00b006\u201918\u201dN"),
+        // A mark right after a figure is the seconds or inches sign ("32\u00b006\u201918\u201dN"),
         // not a quotation mark (same length, so the offsets hold).
         const secs = (t) => String(t || '').replace(/(\d[ \u00a0]?)[\u201c\u201d]/g, '$1\u2033');
         const sTxt = secs(sp.text), tTxt = secs(tp.text);
@@ -2066,6 +2169,26 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         tgtParaId: m.tgtParaId,
         srcSpans: [{ start: s.start, end: s.end }],
         tgtSpans: hit ? [hit] : null,
+        excerpt: _excerpt(tText, 140)
+      });
+    }
+    // THE SAME ADDRESS linked several times in the paragraph of the original and fewer in the translation.
+    for (const f of bal.fewer) {
+      const l = f.link;
+      const tText = (tgt.paras[f.tgtParaId] && tgt.paras[f.tgtParaId].text) || '';
+      add({
+        check: 'hyperlinks',
+        severity: 'warn',
+        title: 'Hyperlink missing in the target (repeated address)',
+        message: 'This paragraph of the source links ' + l.url + ' ' + f.want + ' times (' +
+          l.parts.slice(0, 4).map(p => '"' + _excerpt(p.text.trim(), 50) + '"').join(', ') + (l.parts.length > 4 ? '...' : '') +
+          '); the target links it ' + (f.have === 1 ? 'once' : f.have + ' times') + '.' +
+          ' Use Ignore if the link was left out on purpose.',
+        sigKey: 'link2|' + l.url,
+        srcParaId: f.srcParaId,
+        tgtParaId: f.tgtParaId,
+        srcSpans: l.parts.map(p => ({ start: p.start, end: p.end })),
+        tgtSpans: null,
         excerpt: _excerpt(tText, 140)
       });
     }
@@ -2265,6 +2388,19 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         excerpt: _excerpt(tp.text, 140)
       });
     }
+  }
+
+  // WORD CONTENT CONTROLS (user's request, 2026-12-11): eLUNa does not process the text inside one, so a source
+  // paragraph (or table row) found missing, empty or untranslated there most likely comes from the control. Said
+  // on the issue itself; the title is not touched (an issue ignored before stays ignored: _issueSig).
+  const CC_CHECKS = { paragraphs: 1, tables: 1, untranslated: 1, sentences: 1 };
+  for (const issue of issues) {
+    if (!CC_CHECKS[issue.check] || issue.srcParaId === null || issue.srcParaId === undefined) continue;
+    const sp = src.paras[issue.srcParaId];
+    if (!sp || !sp.cc) continue;
+    issue.message = (issue.message || '') + (sp.cc === 'whole'
+      ? ' The source text is inside a Word content control, which eLUNa does not process: it may never have been translated.'
+      : ' Part of the source paragraph is inside a Word content control, which eLUNa does not process: that part may never have been translated.');
   }
 
   return issues;
