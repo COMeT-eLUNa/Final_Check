@@ -1,0 +1,37 @@
+{
+ "sorted": {
+  "s1": "OACI, OIEA, OMPI, PNUD, Secretar\u00eda de las Naciones Unidas (que abarca el ITC, la UNCTAD, el PNUMA, ONU-H\u00e1bitat y la UNODC), UNESCO (proyecto), UNICEF y UNRWA (proyecto)",
+  "sem": "Accra, Ghana; Bonn, Alemania; y Ginebra, Suiza",
+  "pieces": [
+   {
+    "from": [
+     8,
+     11
+    ]
+   },
+   {
+    "lit": ", "
+   },
+   {
+    "from": [
+     14,
+     17
+    ]
+   },
+   {
+    "lit": " y "
+   },
+   {
+    "from": [
+     0,
+     6
+    ]
+   }
+  ],
+  "order": [
+   1,
+   2,
+   0
+  ]
+ }
+}

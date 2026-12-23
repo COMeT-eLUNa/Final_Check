@@ -131,7 +131,9 @@ export function analyzeList(text, lang, o) {
   const L = lang === 'en' ? 'en' : 'es';
   const s = String(text || '');
   if (!s.trim()) return null;
-  const ok = cutMask(s);
+  // o.mask: the mask of a longer text that starts where this one does (it is read left to right, so its
+  // beginning is this text's own): findLists tries many ends from one start.
+  const ok = (o && o.mask) || cutMask(s);
   // What stays outside: text before the last colon at depth 0, and the final full stop / semicolon.
   let from = 0;
   for (let i = 0; i < s.length; i++) if (s[i] === ':' && ok[i]) from = i + 1;
@@ -149,8 +151,8 @@ export function analyzeList(text, lang, o) {
   for (const c of cuts) { chunks.push([prev, c]); prev = c + 1; }
   chunks.push([prev, to]);
   // The conjunction inside the LAST chunk ("Chile y el Peru"), never inside a compound name or brackets.
-  const comp = compoundRanges(s);
-  const inComp = (i) => comp.some(([a, b]) => i > a && i < b);
+  let comp = null;
+  const inComp = (i) => (comp || (comp = compoundRanges(s))).some(([a, b]) => i > a && i < b);
   const words = CONJ[L];
   const re = new RegExp('\\s(' + words.join('|') + ')\\s', 'gi');
   const last = chunks[chunks.length - 1];
@@ -396,9 +398,28 @@ export function findLists(text, lang) {
     const nextSepAfter = (a) => { for (let i = a; i < sent.length; i++) if (ok[i] && (sent[i] === ',' || sent[i] === ';')) return i; return sent.length; };
     for (const a of starts) {
       if (!nameLike(sent.slice(a, nextSepAfter(a)).trim(), L)) continue;
+      const rest = sent.slice(a);
+      const mask = cutMask(rest);
+      // What rules out an end without reading the list: a colon before it (the list would start after the
+      // colon), or a piece between two commas that is not a name.
+      let colonAt = Infinity, badAt = Infinity, prev = -1;
+      const semiAt = [];
+      for (let i = 0; i < rest.length; i++) {
+        if (!mask[i]) continue;
+        if (rest[i] === ':') { colonAt = i; break; }
+        if (rest[i] === ';') semiAt.push(i);
+        else if (rest[i] === ',') {
+          if (badAt === Infinity && prev !== -1 && !nameLike(rest.slice(prev, i), L)) badAt = i;
+          prev = i + 1;
+        }
+      }
       for (const b of ends) {
+        let to = b - a;
+        if (colonAt < to) continue;
+        while (to > 0 && /[\s.;:]/.test(rest[to - 1])) to--;
+        if (badAt < to && !(semiAt.length >= 2 && semiAt[1] < to)) continue;
         const sub = sent.slice(a, b);
-        const list = analyzeList(sub, L);
+        const list = analyzeList(sub, L, { mask });
         if (!list || list.items[0].start !== 0) continue;
         if (OPENERS.has(list.items[0].text.toLowerCase())) continue;
         if (!list.items.every(it => nameLike(it.text, L))) continue;

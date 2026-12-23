@@ -10,7 +10,7 @@
 
 export const CHECKS = {
   numbers: { label: 'Figures', category: 'Numbers',
-    tip: 'Every figure of the original must appear in the translation, with the conversions to Spanish applied: separators (EN 1,000.5 = FR/RU/AR 1 000,5 = ES 1.000,5), magnitudes (billion = mil millones, trillion = billon, FR milliard, RU mlrd, ZH wan / yi, AR milyar), and, for an English original, spelled-out numbers and times. Reports figures missing from the translation: a changed value, a transposed digit, a lost magnitude.' },
+    tip: 'Every figure of the original must appear in the translation, with the conversions to Spanish applied: separators (EN 1,000.5 = FR/RU/AR 1 000,5 = ES 1.000,5), magnitudes (billion = mil millones, trillion = billon, FR milliard, RU mlrd, ZH wan / yi, AR milyar), and, for an English original, spelled-out numbers and times. Reports figures missing from the translation: a changed value, a transposed digit, a lost magnitude. It also names the figure that CHANGED (12 against 21, a small number written in letters against another, a month, "paragraph 6" against "p\u00e1rrafo 66") and an amount with the same digits and another value: \u20ac2.977 million written "2.977 millones de euros" is a thousand times more.' },
   numformat: { label: 'Number format', category: 'Numbers',
     tip: 'Checks the Spanish number format of figures present in the target: thousands separator (1,234\u21921.234), decimal comma (3.5\u21923,5), 24-hour times (3 p.m.\u219215.00 horas), ordinals without a period and with the right raised letters (23.er\u219223er; 21\u00ba\u219221er; 11er\u219211\u00ba) percentages (4%\u21924 %) and composed references whose halves match but whose spacing does not (source "IV.VI", target "IV. VI"). A numbering label is NOT a decimal: a heading or a numbered paragraph that opens with the same "14.2" on both sides keeps its period' },
   currency: { label: 'Currency', category: 'Numbers',
@@ -32,7 +32,7 @@ export const CHECKS = {
   paragraphs: { label: 'Missing / added paragraphs', category: 'Structure',
     tip: 'BOTH directions. A source paragraph with no recognizable counterpart in the target: a candidate omission. And a TARGET paragraph with no counterpart in the source: text added in translation, a paragraph translated twice, or something pasted in by mistake (a warning, since an addition is sometimes deliberate). Empty paragraphs are formatting and are never reported.' },
   sentences: { label: 'Missing / added sentences', category: 'Structure',
-    tip: 'A paragraph that IS translated but whose sentence count does not add up: fewer sentences and unusually short (a sentence dropped inside an otherwise correct paragraph), or MORE sentences and unusually long (a sentence added or translated twice). Both need the length and the count to agree, so an ordinary split of one long sentence stays quiet.' },
+    tip: 'A paragraph that IS translated but whose sentence count does not add up: fewer sentences and unusually short (a sentence dropped inside an otherwise correct paragraph), or MORE sentences and unusually long (a sentence added or translated twice). Both need the length and the count to agree, so an ordinary split of one long sentence stays quiet. And a paragraph much shorter than this document\u2019s translations usually are, whatever its sentences: text may be missing.' },
   footnotes: { label: 'Footnotes', category: 'Structure',
     tip: 'Footnotes and endnotes: a note present in the source with no counterpart in the target, a different number of notes, footnote indicators piled together, and an indicator left at the end of a sentence where the source hangs it off a word in the middle.' },
   tables: { label: 'Tables & cells', category: 'Structure',
@@ -47,6 +47,8 @@ export const CHECKS = {
     tip: 'The title page (the masthead in the first-page header, plus the body before the first numbered paragraph): the symbol in the corner must be identical, and repeated identically in the page headers; the date, the distribution (General, Limited, Restricted) and the "Original:" language must match the original; the organ (Asamblea General, Consejo de Seguridad, Consejo Econ\u00f3mico y Social) must be named; the asterisks of the masthead notes must be there.' },
   hyperlinks: { label: 'Hyperlinks', category: 'Hyperlinks',
     tip: 'A web link of the source whose address the aligned target paragraph has neither as a link nor written out: typically a cited title kept in English that lost its link. Not reported when the address is written as plain text or when the target links that paragraph to another address instead (the Spanish version of the same site).' },
+  linktable: { label: 'Link table', category: 'Hyperlinks',
+    tip: 'Only with a link table loaded (tab Links): a link of the translation that opens another address than the one the table gives for that link of the original. Without a table it reports nothing.' },
   symbols: { label: 'Symbols', category: 'Signs',
     tip: 'A sign of the original (\u2265, \u2264, \u00b1, \u2260, \u2248, arrows, ticks, crosses and boxes, including the ones inserted in Word with Insert > Symbol) that the translation does not have as many times, or one the translation has and the original does not: "\u2265 5" written "\u2264 5", or a sign lost when the sentence was rewritten. One card per paragraph, with every sign that differs. Bullets, the degree, per cent and currency signs are left to the other checks.' },
   reflists: { label: 'Reference lists', category: 'Names',
@@ -70,7 +72,7 @@ export const CHECKS = {
 export const GROUPS = [
   { name: 'Figures, dates and numbering', checks: ['numbers', 'numformat', 'currency', 'numstyle', 'dates', 'ordsigns', 'romans', 'sequence', 'anchors', 'subsections'] },
   { name: 'Structure', checks: ['paragraphs', 'sentences', 'footnotes', 'tables', 'listorder'] },
-  { name: 'Symbols, links and title page', checks: ['docsymbols', 'symlinks', 'masthead', 'hyperlinks', 'symbols'] },
+  { name: 'Symbols, links and title page', checks: ['docsymbols', 'symlinks', 'masthead', 'hyperlinks', 'linktable', 'symbols'] },
   { name: 'Names and reference lists', checks: ['reflists', 'sanctions'] },
   { name: 'Text of the translation', checks: ['untranslated', 'doubled', 'brackets', 'spacing'] },
   { name: 'Consistency', checks: ['samesrc', 'sametgt'] }

@@ -23,25 +23,27 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
 - Privacy: everything is local (IndexedDB "final-check", localStorage). No network calls with documents.
 
 ## Architecture
-- `index.html` + `app/app.js` (orchestrator: files dropped on the previews, analysis, findings table,
-  inventory, audit log, previews), `app/check-catalog.js` (checks, groups, tooltips), `app/reflists.js`
-  (reference lists from xlsx/csv/txt), `app/countries.js` (built-in Member States list, on unless localStorage
-  `fc_builtin_countries` = '0'), `app/pdf-pages.js` (optional PDF of the original -> page column; pdf.js in
-  `libs/pdfjs`), `app/export.js` (Excel / HTML), `app/store.js` (IndexedDB).
-- Engine copied from COMeT commit `fa534c9`, SAME PATHS: `modules/final-check/` (docx-model, align, checks,
-  preview-renderer...), `core/`, `services/srx-segmenter.js`. New here: `modules/final-check/source-lang.js`
-  (FR/RU/ZH/AR originals: figures, labels, untranslated words, lengths) and `modules/final-check/un-checks.js`
-  (docsymbols, symlinks, masthead, romans, ordsigns, reflists, sequence, inventory, locator,
-  `reconcileContainers` for layout tables).
-- Analysis: `maskHiddenText` -> `alignModels` -> `reconcileContainers` -> `joinTableRows` -> `fillGaps` -> `runChecksStaged` (COMeT) +
-  `runUnChecksStaged` (new) -> filters (disabled checks, running headers/footers, layout tables).
-- Not ported (they depend on COMeT's transformations): `formatting`, `fmtlists`.
+- `index.html` + `app/app.js` (orchestrator: files dropped on the previews, analysis, findings table, links, inventory,
+  audit log, previews, keys), `app/check-catalog.js` (checks, groups, tooltips), `app/reflists.js` (reference lists from
+  xlsx/csv/txt), `app/countries.js` (built-in Member States list, on unless localStorage `fc_builtin_countries` = '0'),
+  `app/pdf-pages.js` (optional PDF of the original -> page column; pdf.js in `libs/pdfjs`), `app/export.js` (Excel / HTML /
+  link table), `app/store.js` (IndexedDB).
+- `app/links.js` (pure) + `app/links-panel.js`: the tab Links. **An address is NEVER guessed** (user's rule): the Spanish one
+  comes only from the link table imported; an EMPTY cell in it means "the same", and a link the translation already has is
+  then left alone, as in COMeT. The check `linktable` is the app's own. A web page cannot test whether other sites answer
+  (CORS): that is COMeT's "Check links", do not try it here.
+- `app/memory.js`: dismissed findings and link table per document (known by its ORIGINAL's text; IndexedDB key "memory",
+  60 documents). A finding's signature is what it says + the text of its two paragraphs, never their numbers.
+- `app/wording.js`: the engine's messages name COMeT's tools (Transformations, FIX, Sort A-Z, Ignore); they are reworded
+  here, never in the shared files. `tests/app-links.test.mjs` fails when a new message has no rule.
+- Analysis: `maskHiddenText` -> `prepareAnalysis` -> `analysisStaged` (`modules/final-check/analysis.js`) -> disabled checks
+  taken out -> link table. An analysis whose files changed meanwhile is dropped.
+- Not in the app (they depend on COMeT's transformations): `formatting`, `fmtlists`, the corrections.
 
-## Back-porting to COMeT
-Every change to a copied file carries a `Final_Check:` comment. When one would help COMeT's Final Check
-too, tell the user. Candidates so far: numbering counters per abstract list with lvlOverride/startOverride
-(docx-model.js), HYPERLINK fields read as links (docx-model.js `_hyperlinkFieldUrl`), the small-number style judged
-by the original (checks.js `_sourceFigures`), volumes/actions as reference words (number-format-es.js), sales numbers
-in the run-together rule, labels ignored by the consistency check, `fillGaps`, `untranslatedPart`, `contentsParts`, `linkSpans`, `joinTableRows` (un-checks.js), empty paragraphs left out of the body DP, tables paired by DP and rows grouped by vMerge, a cell of one paragraph against several (align.js), characters typed in Symbol/Wingdings read as their signs (docx-model.js), the codes/times/billions/coordinates/goal numbers and figures grouped like the original left out of the number format and the tick forms as one sign, Arabic table notes against raised letters (checks.js), `effectiveLength`, `toEnNumerals`, `foreignLabel`, `reconcileContainers`, ignoring running
-headers/footers, the new checks in un-checks.js. CARRIED TO COMeT on 2026-12-12 (COMeT PRs #786-#789): docx-model.js, align.js, source-lang.js, checks.js, consistency.js, number-format-es.js as they stand at Final_Check 0.11.0, and reconcileContainers / joinTableRows / joinedModel / placeOnCell / fillGaps / inRunningHeaderFooter (COMeT's `modules/final-check/align-extra.js`). A later change to those files is a new candidate. NOT carried: the checks of un-checks.js, untranslatedPart, contentsParts, layoutTables, the reflists. Loading JSZip uses `import.meta.url` instead of
-`chrome.runtime.getURL` (docx-model.js, export-verify.js): do NOT carry that back.
+## The engine is COMeT's, byte for byte
+`COMeT-eLUNa/COMeT_productividad` holds THE SAME FILES at the same paths; a change goes into BOTH repositories (one PR in
+each) and is measured on real documents before: in `modules/final-check/` analysis, align, align-extra, changed, checks,
+consistency, docx-model, export-verify, hidden-text, link-card, link-table, list-sort, note-calls, preview-renderer,
+source-lang, sym-chars, un-checks; every file of `core/`; `services/srx-segmenter.js`; `utils/docx-content-controls.js`;
+`tests/` analysis, un-checks, align-extra, list-sort, consistency. To see whether they drifted: `cmp` each pair. They
+never use `chrome.*` directly. `tests/link-table.test.mjs` is COMeT's without its Transformations part.

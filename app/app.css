@@ -159,3 +159,33 @@ code { background: #f1f3f6; padding: 0 3px; border-radius: 3px; }
 .dlg-body.help h3:first-child { margin-top: 0; }
 .dlg-body.help ol { padding-left: 20px; margin: 0; }
 .dlg-body.help li { margin: 4px 0; }
+
+[hidden] { display: none !important; }
+
+/* Links */
+.lk-bar { display: flex; gap: 8px 16px; align-items: center; padding: 8px 0; flex-wrap: wrap; }
+.lk-counts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lk-tools { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+.lk-table { font-size: 12px; color: var(--accent-dark); font-weight: 600; }
+.lk-chip { font: inherit; font-size: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-surface); padding: 2px 10px; cursor: pointer; }
+.lk-chip:hover { background: var(--bg-surface-hover); }
+.lk-chip.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lk-chip.tone-err strong { color: var(--err); }
+.lk-chip.tone-warn strong { color: #b45309; }
+.lk-chip.tone-ok strong { color: #15803d; }
+table.links { table-layout: fixed; }
+table.links tbody tr { cursor: pointer; }
+table.links tbody tr:hover { background: var(--bg-surface-hover); }
+table.links tbody tr.selected { background: #fff4c2; }
+table.links .lk-state { width: 190px; font-size: 12px; overflow-wrap: anywhere; }
+table.links .lk-act { width: 84px; }
+.lk-words { font-weight: 600; overflow-wrap: anywhere; }
+.lk-url { font-size: 12px; overflow-wrap: anywhere; color: var(--accent); }
+.lk-badge { display: inline-block; border-radius: 9px; padding: 1px 8px; background: #eef1f5; font-weight: 600; }
+tr.tone-err .lk-badge { background: #fdecec; color: var(--err); }
+tr.tone-warn .lk-badge { background: #fff3dc; color: #92400e; }
+tr.tone-ok .lk-badge { background: #e8f6ec; color: #166534; }
+.lk-expected { margin-top: 4px; }
+
+/* Word content controls */
+.cc-chip { font: inherit; font-size: 11px; font-weight: 600; color: var(--err); background: #fdecec; border: 1px solid #f3b4b4; border-radius: 9px; padding: 0 8px; white-space: nowrap; flex-shrink: 0; cursor: help; }

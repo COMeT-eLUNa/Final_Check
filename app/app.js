@@ -11,16 +11,21 @@
  */
 
 import { parseDocxModel } from '../modules/final-check/docx-model.js';
-import { alignModels } from '../modules/final-check/align.js';
-import { runChecksStaged } from '../modules/final-check/checks.js';
+import { prepareAnalysis, analysisStaged } from '../modules/final-check/analysis.js';
 import { maskHiddenText } from '../modules/final-check/hidden-text.js';
 import { renderPreview } from '../modules/final-check/preview-renderer.js';
-import { runUnChecksStaged, inventory, locator, reconcileContainers, fillGaps, untranslatedPart, layoutTables, inRunningHeaderFooter, contentsParts, joinTableRows, joinedModel, placeOnCell } from '../modules/final-check/un-checks.js';
+import { inventory, locator } from '../modules/final-check/un-checks.js';
 import { SOURCE_LANGS, DEFAULT_SOURCE_LANG, detectSourceLang, langInfo } from '../modules/final-check/source-lang.js';
 import { CHECKS, GROUPS, AUDIT_CHECKS } from './check-catalog.js';
-import { loadLists, saveLists, listFromFile } from './reflists.js';
+import { loadLists, saveLists, listFromFile, readSheetRows } from './reflists.js';
 import { builtinCountryList, countryRows, COUNTRY_COLUMNS } from './countries.js';
-import { exportExcel, exportHtml } from './export.js';
+import { exportExcel, exportHtml, exportLinks } from './export.js';
+import { parseLinkTable, linkExportRows, linkTableStats, cleanLinkTable } from '../modules/final-check/link-table.js';
+import { contentControlsWarning } from '../utils/docx-content-controls.js';
+import { buildLinkRows, linkTableIssues, linkExportData, LINK_STATES } from './links.js';
+import { drawLinks, comparePages } from './links-panel.js';
+import { appWording } from './wording.js';
+import { docKey, signatures, recall, remember } from './memory.js';
 import { APP_VERSION } from './version.js';
 import { readPdfPages, pagesOfModel } from './pdf-pages.js';
 
@@ -34,6 +39,10 @@ const state = {
   alignment: null,
   findings: [],                   // rows shown in the table
   inventory: [],
+  issues: [],                     // the engine's findings, before the link table's are added
+  links: [], linkFilter: '',      // the tab "Links"
+  linkTable: null,                // { name, entries } of this document, or null
+  docKey: '',
   dismissed: new Set(),
   lists: [],
   pdf: null, srcPages: null,      // the original's PDF (optional) and the page of each of its paragraphs
@@ -231,22 +240,41 @@ async function loadFile(side, file, parsed) {
   try {
     const model = parsed || await parseDocxModel(file);
     model.fileName = file.name;
-    if (side === 'src') { state.src = model; state.srcFile = file; computePages(); } else { state.tgt = model; state.tgtFile = file; }
+    if (side === 'src') { state.src = model; state.srcFile = file; await _recallDocument(model); computePages(); } else { state.tgt = model; state.tgtFile = file; }
     pane.querySelector('.file-name').textContent = file.name;
     pane.querySelector('.file-name').title = file.name;
     pane.querySelector('.file-info').textContent = _fileInfo(model);
     pane.querySelector('.pane-open').textContent = 'Replace\u2026';
     pane.classList.add('loaded');
+    _contentControls(pane, (model.stats || {}).contentControlCount || 0);
     if (side === 'src') suggestLanguage(model);
-    setStatus(state.src && state.tgt ? 'Both files loaded. Click Analyze.' : 'Now load the ' + (state.src ? 'Spanish translation.' : 'original.'));
     clearResults();
+    setStatus((state.src && state.tgt ? 'Both files loaded. Click Analyze.' : 'Now load the ' + (state.src ? 'Spanish translation.' : 'original.')) +
+      (side === 'src' && state.linkTable ? ' The link table "' + state.linkTable.name + '" used with this original last time is on (tab Links).' : ''));
   } catch (e) {
     console.error(e);
     setStatus('Could not read ' + file.name + ': ' + e.message, true);
   } finally {
     pane.classList.remove('busy');
-    $('btnRun').disabled = !(state.src && state.tgt);
+    $('btnRun').disabled = state.running || !(state.src && state.tgt);
   }
+}
+
+/** What this browser remembers of the document: its dismissals and its link table (memory.js). */
+async function _recallDocument(model) {
+  state.docKey = docKey(model);
+  const m = await recall(state.docKey);
+  state.dismissed = m.dismissed;
+  state.linkTable = cleanLinkTable(m.linkTable);
+}
+const _keep = () => remember(state.docKey, state.dismissed, state.linkTable);
+
+/** Word content controls: their text is checked as any other, but eLUNa can lose it. */
+function _contentControls(pane, n) {
+  const chip = pane.querySelector('.cc-chip');
+  chip.hidden = !n;
+  chip.textContent = '\u26a0 Content controls: ' + n;
+  chip.title = contentControlsWarning(n);
 }
 
 /** How much a document reads like Spanish (share of frequent Spanish words). */
@@ -287,10 +315,14 @@ function setSourceLang(code) {
 function clearResults() {
   state.findings = [];
   state.inventory = [];
+  state.issues = [];
+  state.links = [];
+  state.linkFilter = '';
   state.alignment = null;
-  state.dismissed = new Set();
+  state.selected = null;
   renderFindings();
   renderInventory();
+  renderLinks();
   renderAudit();
   $('prevSrc').textContent = '';
   $('prevTgt').textContent = '';
@@ -309,85 +341,54 @@ async function runAnalysis() {
   $('btnRun').disabled = true;
   $('btnRun').textContent = 'Analyzing\u2026';
   const t0 = performance.now();
+  const src0 = state.src, tgt0 = state.tgt, lang0 = state.srcLang;
+  // A file or the language changed while it ran: what it found is about something else.
+  const stale = () => state.src !== src0 || state.tgt !== tgt0 || state.srcLang !== lang0;
   try {
     setStatus('Aligning the documents\u2026');
     await _frame();
-    const src = maskHiddenText(state.src);
-    const tgt = maskHiddenText(state.tgt);
-    const alignment = alignModels(src, tgt);
-    // The same text in a table on one side and in plain paragraphs on the other is layout, not an omission.
-    reconcileContainers(src, tgt, alignment);
-    // A table on one side that holds, row by row, the paragraphs of the other ("Recommendation 6.<tab>text" against
-    // a row "Recomendacion 6." | "text"): each row is checked as one paragraph.
-    const joins = joinTableRows(src, tgt, alignment);
-    fillGaps(src, tgt, alignment);
-    state.alignment = alignment;
-    // The contents (table of contents, list of annexes) are left out of the checks: their page numbers differ by
-    // nature, and their titles, paired with the headings they repeat, made the consistency check report every
-    // heading. The previews keep the whole alignment.
-    const toc = { src: contentsParts(src), tgt: contentsParts(tgt) };
-    const checked = { ...alignment, srcToTgt: new Map(alignment.srcToTgt), tgtToSrc: new Map(alignment.tgtToSrc) };
-    for (const id of toc.src.paraIds) checked.srcToTgt.delete(id);
-    for (const id of toc.tgt.paraIds) checked.tgtToSrc.delete(id);
-    for (const j of joins) for (const id of j.ids.slice(1)) (j.side === 'src' ? checked.srcToTgt : checked.tgtToSrc).delete(id);
-    const srcC = joinedModel(src, joins, 'src'), tgtC = joinedModel(tgt, joins, 'tgt');
-    const issues = [];
-    for (const gen of [runChecksStaged(srcC, tgtC, checked, opts), runUnChecksStaged(srcC, tgtC, checked, opts)]) {
-      let r;
-      while (!(r = gen.next()).done) {
-        if (r.value && r.value.label) { setStatus('Checking: ' + r.value.label + '\u2026'); await _frame(); }
-      }
-      issues.push(...(r.value || []));
+    const src = maskHiddenText(src0), tgt = maskHiddenText(tgt0);
+    const ctx = prepareAnalysis(src, tgt);
+    const gen = analysisStaged(ctx, opts);
+    let r;
+    while (!(r = gen.next()).done) {
+      setStatus('Checking: ' + r.value.label + '\u2026 (' + Math.round(100 * r.value.done / r.value.total) + '%)');
+      await _frame();
+      if (stale()) { setStatus('The files changed during the analysis. Click Analyze again.'); return; }
     }
-    for (const i of issues) {
-      const s = placeOnCell(src, joins, 'src', i.srcParaId, i.srcSpans), t = placeOnCell(tgt, joins, 'tgt', i.tgtParaId, i.tgtSpans);
-      i.srcParaId = s.paraId; i.srcSpans = s.spans; i.tgtParaId = t.paraId; i.tgtSpans = t.spans;
-    }
-    // Only the checks switched on (checks.js reports some groups together), and nothing about the running
-    // page headers and footers (page numbers, job stamps): only the title page's masthead is checked there.
-    const lay = { src: layoutTables(src, tgt, alignment.srcToTgt), tgt: layoutTables(tgt, src, alignment.tgtToSrc) };
-    const nTables = (m, l, c) => m.tables.filter(t => l.indexOf(t.idx) === -1 && c.tables.indexOf(t.idx) === -1).length;
-    const kept = issues.filter(i => st[i.check] !== false && CHECKS[i.check] &&
-      !inRunningHeaderFooter(src, i.srcParaId) && !inRunningHeaderFooter(tgt, i.tgtParaId) &&
-      !toc.src.paraIds.has(i.srcParaId) && !toc.tgt.paraIds.has(i.tgtParaId) &&
-      !(i.check === 'tables' && /^Different number of tables/.test(i.title || '') &&
-        nTables(src, lay.src, toc.src) === nTables(tgt, lay.tgt, toc.tgt)));
-    // A part left in the original's language (annexes "in the language of submission"): not checked,
-    // one finding says where it starts.
-    const part = untranslatedPart(src, tgt, alignment);
-    state.untranslated = part;
-    let final = kept;
-    if (part) {
-      final = kept.filter(i => !(part.srcIds.has(i.srcParaId) || part.tgtIds.has(i.tgtParaId)) &&
-        !((i.srcParaId === null || i.srcParaId === undefined) && (i.tgtParaId === null || i.tgtParaId === undefined) && /^Different number of/.test(i.title || '')));
-      if (st.untranslated !== false) {
-        const first = part.srcFirst !== null ? (src.paras[part.srcFirst].text || '').trim().slice(0, 60) : '';
-        final.push({ check: 'untranslated', severity: 'warn',
-          title: 'Not translated from here on: ' + part.count + ' paragraph(s) left in ' + langInfo(state.srcLang).name,
-          message: 'From "' + first + '" to the end, the translation reproduces the original' +
-            (part.noted ? ', as its note says (annexes circulated in the language of submission).' : '. If it is not meant to be so (annexes circulated in the language of submission), it was left untranslated.') +
-            ' That part is not checked; the counts of the Inventory include it.',
-          srcParaId: part.srcFirst, tgtParaId: part.tgtFirst, srcSpans: null, tgtSpans: null, excerpt: '' });
-      }
-    }
-    state.findings = buildRows(final, src, tgt);
-    state.inventory = inventory(src, tgt, alignment);
-    renderFindings();
+    state.alignment = ctx.alignment;
+    // checks.js reports some groups together: only the checks switched on.
+    state.issues = r.value.issues.filter(i => CHECKS[i.check] && st[i.check]);
+    state.inventory = inventory(src, tgt, ctx.alignment);
+    refreshFindings();
     renderInventory();
-    renderAudit();
     renderPreviews();
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    const err = state.findings.filter(f => f.severity === 'error').length;
-    setStatus(state.findings.length + ' finding(s), ' + err + ' error(s) \u00b7 ' + secs + ' s');
+    const active = state.findings.filter(f => !state.dismissed.has(f.sig));
+    const off = state.findings.length - active.length;
+    setStatus(active.length + ' finding(s), ' + active.filter(f => f.severity === 'error').length + ' error(s)' +
+      (off ? ', and ' + off + ' dismissed before' : '') + ' \u00b7 ' + secs + ' s');
     showTab('findings');
   } catch (e) {
     console.error(e);
     setStatus('Error during the analysis: ' + e.message, true);
   } finally {
     state.running = false;
-    $('btnRun').disabled = false;
+    $('btnRun').disabled = !(state.src && state.tgt);
     $('btnRun').textContent = 'Analyze';
   }
+}
+
+/** The findings and the links from what the analysis left: also after a link table is loaded or removed. */
+function refreshFindings() {
+  if (!state.alignment) return;
+  const src = maskHiddenText(state.src), tgt = maskHiddenText(state.tgt);
+  state.links = buildLinkRows(src, tgt, state.alignment, state.linkTable ? state.linkTable.entries : null);
+  const own = _checkState().linktable ? linkTableIssues(state.links) : [];
+  state.findings = buildRows(state.issues.concat(own), src, tgt);
+  renderFindings();
+  renderLinks();
+  renderAudit();
 }
 
 /** The text a finding points at, on one side: the stretches it marks, or its own field, or the paragraph. */
@@ -404,15 +405,12 @@ function _sideText(model, pid, spans, own) {
   return t.length > 160 ? t.slice(0, 159) + '\u2026' : t;
 }
 
-function _sig(i) {
-  return [i.check, i.sigKey || i.title, i.srcParaId, i.tgtParaId].join('|');
-}
-
 function buildRows(issues, src, tgt) {
   const locS = locator(src), locT = locator(tgt);
-  const rows = issues.map(i => ({
+  const sigs = signatures(issues, src, tgt);
+  const rows = issues.map((i, n) => ({
     issue: i,
-    sig: _sig(i),
+    sig: sigs[n],
     check: i.check,
     severity: i.severity === 'error' ? 'error' : 'warn',
     category: CHECKS[i.check] ? CHECKS[i.check].category : i.check,
@@ -420,9 +418,7 @@ function buildRows(issues, src, tgt) {
     srcText: _sideText(src, i.srcParaId, i.srcSpans, i.srcText),
     tgtText: _sideText(tgt, i.tgtParaId, i.tgtSpans, i.tgtText),
     title: i.title || '',
-    // COMeT's wording, said the way this app works (it has "Dismiss", no eLUNa).
-    message: String(i.message || '').replace(/Use Ignore/g, 'Dismiss it').replace(/use Ignore/g, 'dismiss it')
-      .replace(/ introduced by the eLUNa export/g, '').replace(/ by the eLUNa export/g, ''),
+    message: appWording(i.message),
     location: i.location || locS(i.srcParaId) || locT(i.tgtParaId) || '',
     tgtLocation: locT(i.tgtParaId) || '',
     page: _pageOf(i.srcParaId, i.tgtParaId),
@@ -498,6 +494,7 @@ function renderFindings() {
   tbody.textContent = '';
   const rows = visibleRows();
   const active = state.findings.filter(r => !state.dismissed.has(r.sig));
+  $('btnRestore').hidden = active.length === state.findings.length;
   $('tabFindingsCount').textContent = String(active.length);
   $('emptyFindings').hidden = !!rows.length;
   $('emptyFindings').textContent = state.findings.length
@@ -531,9 +528,7 @@ function renderFindings() {
     x.textContent = state.dismissed.has(r.sig) ? '\u21ba' : '\u2715';
     x.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      if (state.dismissed.has(r.sig)) state.dismissed.delete(r.sig); else state.dismissed.add(r.sig);
-      renderFindings();
-      renderAudit();
+      toggleDismissed(r);
     });
     act.appendChild(x);
     tr.append(td(String(r.n), 'c-n'), sev, td(r.category, 'c-cat'), td(r.srcText, 'c-src'), td(r.tgtText, 'c-tgt'), issue, td(r.location, 'c-loc'), td(r.page, 'c-page'), act);
@@ -541,6 +536,54 @@ function renderFindings() {
     frag.appendChild(tr);
   }
   tbody.appendChild(frag);
+}
+
+function toggleDismissed(r) {
+  if (state.dismissed.has(r.sig)) state.dismissed.delete(r.sig); else state.dismissed.add(r.sig);
+  _keep();
+  renderFindings();
+  renderAudit();
+}
+
+function restoreDismissed() {
+  const n = state.findings.filter(r => state.dismissed.has(r.sig)).length;
+  if (!n || !confirm('Restore the ' + n + ' dismissed finding(s) of this document?')) return;
+  for (const r of state.findings) state.dismissed.delete(r.sig);
+  _keep();
+  renderFindings();
+  renderAudit();
+}
+
+const _trOf = (r) => [...document.querySelectorAll('#findingsBody tr')].find(x => x._row === r) || null;
+
+/** Up and down go through the findings, Delete dismisses the one selected (and goes to the next). */
+function onKey(ev) {
+  if (ev.ctrlKey || ev.altKey || ev.metaKey || document.querySelector('dialog[open]')) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test((ev.target && ev.target.tagName) || '')) return;
+  if ($('panel-findings').hidden || !state.findings.length) return;
+  if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp' && ev.key !== 'Delete') return;
+  const rows = visibleRows();
+  if (!rows.length) return;
+  const at = rows.indexOf(state.selected);
+  let next = null;
+  if (ev.key === 'Delete') {
+    if (at === -1) return;
+    next = rows[at + 1] || rows[at - 1] || null;
+    toggleDismissed(rows[at]);
+  } else next = rows[at === -1 ? 0 : Math.max(0, Math.min(rows.length - 1, at + (ev.key === 'ArrowDown' ? 1 : -1)))];
+  ev.preventDefault();
+  if (next) { const tr = _trOf(next); if (tr) { selectRow(next, tr); tr.scrollIntoView({ block: 'nearest' }); } }
+}
+
+/** F4 / F9 on words selected in a preview: UNTERM and eLUNa Search, as in COMeT. */
+function onSearchKey(ev) {
+  if ((ev.key !== 'F4' && ev.key !== 'F9') || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  const q = String(window.getSelection() || '').replace(/\s+/g, ' ').trim();
+  if (!q || q.length > 300) return;
+  ev.preventDefault();
+  const base = 'https://conferences.unite.un.org/';
+  window.open(ev.key === 'F4' ? base + 'unterm/search?urlQuery=' + encodeURIComponent(q)
+    : base + 'elunasearch/?query=' + encodeURIComponent(q) + '&sourceLanguage=' + langInfo(state.srcLang).name + '&targetLanguage=Spanish&sortBy=Date&SelectedLocation=New%20York', '_blank', 'noopener');
 }
 
 function selectRow(r, tr) {
@@ -592,7 +635,7 @@ function auditSections() {
     state.tgt && r.tgtParaId != null && state.tgt.paras[r.tgtParaId] ? state.tgt.paras[r.tgtParaId].text : ''].join(' ');
   const isNum = (r) => ['numbers', 'numformat', 'currency'].indexOf(r.check) !== -1;
   return [
-    { name: 'Document symbols and links (S/..., A/..., E/...)', rows: active.filter(r => r.check === 'docsymbols' || r.check === 'symlinks') },
+    { name: 'Document symbols and links (S/..., A/..., E/...)', rows: active.filter(r => r.check === 'docsymbols' || r.check === 'symlinks' || r.check === 'linktable') },
     { name: 'Title page: masthead and corner notation', rows: active.filter(r => r.check === 'masthead') },
     { name: 'Names on sanctions lists', rows: active.filter(r => r.check === 'sanctions') },
     { name: 'Monetary amounts', rows: active.filter(r => isNum(r) && (r.check === 'currency' || _MONEY_RE.test(paraText(r)))) },
@@ -635,6 +678,74 @@ function renderAudit() {
 }
 
 // ------------------------------------------------------------------
+// Links
+// ------------------------------------------------------------------
+
+let _locators = null;
+function _linkWhere(s, t) {
+  if (!_locators || _locators.src !== state.src || _locators.tgt !== state.tgt) _locators = { src: state.src, tgt: state.tgt, s: locator(state.src), t: locator(state.tgt) };
+  return _locators.s(s) || _locators.t(t) || '';
+}
+
+function renderLinks() {
+  const bad = state.links.filter(r => ['missing', 'nottable', 'other', 'extra'].indexOf(r.state) !== -1).length;
+  $('tabLinksCount').textContent = state.alignment ? String(bad) : '';
+  $('emptyLinks').textContent = !state.alignment ? 'The links appear after the analysis.' : state.links.length ? 'No link in this state.' : 'Neither file has links to web pages.';
+  const t = state.linkTable;
+  $('linkTableInfo').hidden = !t;
+  if (t) $('linkTableName').textContent = 'Link table: ' + t.name + ' (' + t.entries.length + ')';
+  drawLinks({
+    host: $('linkCounts'), body: $('linksBody'), empty: $('emptyLinks'), rows: state.links, filter: state.linkFilter, where: _linkWhere,
+    onFilter: (f) => { state.linkFilter = f; renderLinks(); },
+    onRow: (r, tr) => {
+      document.querySelectorAll('#linksBody tr.selected').forEach(x => x.classList.remove('selected'));
+      tr.classList.add('selected');
+      revealPara($('prevSrc'), r.srcParaId);
+      revealPara($('prevTgt'), r.tgtParaId);
+    },
+    onCompare: (r) => {
+      if (!comparePages(r.src.url, r.tgt.url)) setStatus('The browser stopped one of the two pages. Allow pop-ups for this site (icon in the address bar) and click Compare again.', true);
+    }
+  });
+}
+
+/** A spreadsheet with the Spanish address of each link: for this document only. */
+async function importLinkTable(file) {
+  if (!state.src) { setStatus('Load the original first: a link table belongs to one document.', true); return; }
+  try {
+    const t = parseLinkTable(await readSheetRows(file));
+    if (t.error || !t.entries.length) throw new Error(t.error || 'No row has a web address.');
+    state.linkTable = { name: file.name, entries: t.entries };
+    _keep();
+    refreshFindings();
+    if (!state.alignment) renderLinks();
+    const links = state.links.filter(r => r.src).map(r => ({ url: r.src.url, text: r.src.text }));
+    const s = state.alignment ? linkTableStats(t.entries, links) : null;
+    setStatus('Link table "' + file.name + '": ' + t.entries.length + ' link(s)' +
+      (s ? ', ' + s.found + ' of them in this original' + (s.clashes ? '; ' + s.clashes + ' address(es) with two different Spanish ones' : '') : '') + '.' +
+      (state.alignment ? '' : ' It is used when you click Analyze.'));
+  } catch (e) {
+    setStatus('Could not read the link table "' + file.name + '": ' + e.message, true);
+  }
+}
+
+function removeLinkTable() {
+  state.linkTable = null;
+  _keep();
+  refreshFindings();
+  renderLinks();
+  setStatus('Link table removed.');
+}
+
+function saveLinks() {
+  if (!state.alignment) { setStatus('Run the analysis first.', true); return; }
+  const aoa = linkExportRows(linkExportData(state.links, maskHiddenText(state.src), maskHiddenText(state.tgt), state.srcLang, (id) => _linkWhere(id, null)),
+    state.linkTable ? state.linkTable.entries : null);
+  if (aoa.length < 2) { setStatus('The original has no links to web pages.', true); return; }
+  exportLinks(aoa, langInfo(state.srcLang).name, state.srcFile ? state.srcFile.name : 'original');
+}
+
+// ------------------------------------------------------------------
 // Previews
 // ------------------------------------------------------------------
 
@@ -672,10 +783,13 @@ function wirePreviewClicks() {
       revealPara(host, pid);
       if (to !== null && to !== undefined) revealPara(other, to);
       // The first finding of that paragraph, if any.
-      const r = state.findings.find(x => (side === 'src' ? x.srcParaId : x.tgtParaId) === pid);
-      if (r) {
-        const tr = [...document.querySelectorAll('#findingsBody tr')].find(x => x._row === r);
-        if (tr) { document.querySelectorAll('#findingsBody tr.selected').forEach(x => x.classList.remove('selected')); tr.classList.add('selected'); tr.scrollIntoView({ block: 'nearest' }); }
+      const r = visibleRows().find(x => (side === 'src' ? x.srcParaId : x.tgtParaId) === pid);
+      const tr = r && _trOf(r);
+      if (tr) {
+        state.selected = r;
+        document.querySelectorAll('#findingsBody tr.selected').forEach(x => x.classList.remove('selected'));
+        tr.classList.add('selected');
+        tr.scrollIntoView({ block: 'nearest' });
       }
     });
   };
@@ -687,8 +801,10 @@ function wirePreviewClicks() {
 // Tabs, splitter, export
 // ------------------------------------------------------------------
 
+const TABS = ['findings', 'links', 'inventory', 'audit'];
+
 function showTab(name) {
-  for (const t of ['findings', 'inventory', 'audit']) {
+  for (const t of TABS) {
     $('tab-' + t).classList.toggle('active', t === name);
     $('panel-' + t).hidden = t !== name;
   }
@@ -715,6 +831,7 @@ function reportData() {
     date: new Date(),
     rows: state.findings.filter(r => !state.dismissed.has(r.sig)),
     inventory: state.inventory,
+    links: state.links.map((r, n) => [n + 1, r.src ? r.src.text.trim() : '', r.src ? r.src.url : '', r.tgt ? r.tgt.text.trim() : '', r.tgt ? r.tgt.url : '', LINK_STATES[r.state].label, r.expected, _linkWhere(r.srcParaId, r.tgtParaId)]),
     audit: auditSections(),
     dismissedCount: state.findings.filter(r => state.dismissed.has(r.sig)).length
   };
@@ -898,11 +1015,18 @@ async function init() {
   $('btnLists').addEventListener('click', () => { renderListsPanel(); $('dlgLists').showModal(); });
   $('listFile').addEventListener('change', (e) => { addListFiles([...e.target.files]); e.target.value = ''; });
   document.querySelectorAll('dialog .btn-close').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
-  for (const t of ['findings', 'inventory', 'audit']) $('tab-' + t).addEventListener('click', () => showTab(t));
+  for (const t of TABS) $('tab-' + t).addEventListener('click', () => showTab(t));
   for (const id of ['fltSev', 'fltCat', 'fltDismissed']) $(id).addEventListener('change', renderFindings);
   $('fltText').addEventListener('input', () => { clearTimeout(state._q); state._q = setTimeout(renderFindings, 200); });
   $('btnXlsx').addEventListener('click', () => { if (!state.alignment) return setStatus('Run the analysis first.', true); exportExcel(reportData()); });
   $('btnHtml').addEventListener('click', () => { if (!state.alignment) return setStatus('Run the analysis first.', true); exportHtml(reportData()); });
+  $('btnRestore').addEventListener('click', restoreDismissed);
+  $('btnLinksExport').addEventListener('click', saveLinks);
+  $('btnLinkTable').addEventListener('click', () => $('linkTableFile').click());
+  $('linkTableFile').addEventListener('change', () => { const f = $('linkTableFile').files[0]; $('linkTableFile').value = ''; if (f) importLinkTable(f); });
+  $('btnLinkTableOff').addEventListener('click', removeLinkTable);
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('keydown', onSearchKey);
   wireSplitter();
   wirePreviewClicks();
   renderChecksPanel();
@@ -912,6 +1036,7 @@ async function init() {
   renderFindings();
   renderAudit();
   renderInventory();
+  renderLinks();
 }
 
 init();

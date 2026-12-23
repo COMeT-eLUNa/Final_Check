@@ -24,8 +24,7 @@
  */
 
 import { sentenceSpans } from './note-calls.js';
-import { foreignLabel } from './source-lang.js'; // Final_Check
-
+import { foreignLabel } from './source-lang.js';
 /** Fewest words of the ORIGINAL for "same original, different translation". */
 export const MIN_WORDS_SAMESRC = 3;
 /** Fewest words of the TRANSLATION for "same translation, different original". */
@@ -52,6 +51,11 @@ function wordCount(s) {
 
 function hasLetter(s) {
   return /\p{L}/u.test(String(s || ''));
+}
+
+/** A document symbol alone ("A/RES/79/1"): it is never translated, so facing other words it is only out of place. */
+function isSymbolAlone(s) {
+  return /^[A-Z][A-Z0-9.]*(?:\/[A-Za-z0-9.()\-]+)+$/.test(String(s || '').trim());
 }
 
 /** Span of the whole paragraph without the blanks around it. */
@@ -81,7 +85,7 @@ export function pairUnits(srcText, tgtText) {
   return [{ srcText: strictKey(s), tgtText: strictKey(t), srcStart: a.start, srcEnd: a.end, tgtStart: b.start, tgtEnd: b.end }];
 }
 
-/** Final_Check: length of the paragraph label that opens a text ("13.\t", "(a) ", "IV. ", "11 - ", "(\u0623) "), or 0. */
+/** Length of the paragraph label that opens a text ("13.\t", "(a) ", "IV. ", "11 - ", "(\u0623) "), or 0. */
 function _labelLen(text) {
   const t = String(text || '');
   const m = /^\s*(?:\(?\d{1,4}[.)]|\(?[a-z]\)|[IVXLC]{1,6}\.|[A-Z]\.)[ \t\u00a0]+/.exec(t);
@@ -109,7 +113,7 @@ export function documentUnits(src, tgt, alignment) {
     if (tId === null || tId === undefined || uses.get(tId) !== 1) continue;
     const tp = tgt.paras[tId];
     if (!tp) continue;
-    // Final_Check: a paragraph number typed in the text ("13.\tNos comprometemos...") is not part of what is
+    // A paragraph number typed in the text ("13.\tNos comprometemos...") is not part of what is
     // compared: the same sentence under paragraphs 11 and 13 is the same translation.
     const sOff = _labelLen(para.text), tOff = _labelLen(tp.text);
     for (const u of pairUnits(String(para.text || '').slice(sOff), String(tp.text || '').slice(tOff))) {
@@ -157,7 +161,7 @@ export function findInconsistencies(src, tgt, alignment, want) {
   const collect = (kind, usable, groupKey, variantKey) => {
     const groups = new Map();
     for (const u of units) {
-      if (!usable(u)) continue;
+      if (!usable(u) || isSymbolAlone(u.srcText) || isSymbolAlone(u.tgtText)) continue;
       const g = groupKey(u);
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g).push(u);

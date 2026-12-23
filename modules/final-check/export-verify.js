@@ -41,6 +41,10 @@
  * ASCII ONLY: non-ASCII characters in strings are written as \uXXXX escapes.
  */
 
+// The address of a library: the extension's own (COMeT), or beside this file (the stand-alone app).
+const _libUrl = (path) => (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL)
+  ? chrome.runtime.getURL(path) : new URL('../../' + path, import.meta.url).href;
+
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 const PARTS = {
@@ -464,7 +468,7 @@ export function rejectedEqualsOriginal(origDoms, outDoms, opts) {
 // The same library the model was read with (docx-model.js loads it this way).
 async function _jszip() {
   if (typeof JSZip !== 'undefined') return JSZip;
-  const mod = await import(new URL('../../libs/jszip.min.js', import.meta.url).href) /* Final_Check: no chrome.runtime */;
+  const mod = await import(_libUrl('libs/jszip.min.js'));
   const lib = mod.default || (typeof window !== 'undefined' ? window.JSZip : null);
   if (!lib) throw new Error('The ZIP library is not available.');
   return lib;

@@ -1,9 +1,14 @@
 /**
- * export.js - The report: an Excel workbook (Findings, Audit log, Inventory) and a stand-alone HTML page.
+ * export.js - The report: an Excel workbook (Findings, Links, Audit log, Inventory) and a stand-alone HTML page.
  * Dismissed findings are left out. The page column is "n/a": a .docx has no fixed pagination.
  *
  * ASCII ONLY: non-ASCII characters are written as \uXXXX escapes.
  */
+
+/** Excel takes 32,767 characters in a cell; a longer text would stop the whole export. */
+const _sheet = (aoa) => XLSX.utils.aoa_to_sheet(aoa.map(row => row.map(c => (typeof c === 'string' && c.length > 32000) ? c.slice(0, 32000) + ' [...]' : c)));
+
+const LINK_HEAD = (lang) => ['#', lang + ' words', lang + ' address', 'Spanish words', 'Spanish address', 'State', 'Address in the link table', 'Location'];
 
 function _stamp(d) {
   const p = (n) => String(n).padStart(2, '0');
@@ -31,9 +36,15 @@ export function exportExcel(data) {
   const info = [['Final Check report'], ['Original (' + data.srcLangName + ')', data.srcFile], ['Spanish translation', data.tgtFile],
     ['Date', data.date.toLocaleString('en-GB')], ['App version', data.version], ['Findings', data.rows.length],
     ['Dismissed (left out)', data.dismissedCount], [], ...[[ '' ]]];
-  const ws = XLSX.utils.aoa_to_sheet(info.concat([_findingHead(data)], _findingRows(data)));
+  const ws = _sheet(info.concat([_findingHead(data)], _findingRows(data)));
   ws['!cols'] = [{ wch: 5 }, { wch: 9 }, { wch: 16 }, { wch: 20 }, { wch: 40 }, { wch: 40 }, { wch: 40 }, { wch: 70 }, { wch: 22 }, { wch: 22 }, { wch: 8 }];
   XLSX.utils.book_append_sheet(wb, ws, 'Findings');
+
+  if (data.links.length) {
+    const wl = _sheet([LINK_HEAD(data.srcLangName)].concat(data.links));
+    wl['!cols'] = [{ wch: 5 }, { wch: 34 }, { wch: 46 }, { wch: 34 }, { wch: 46 }, { wch: 22 }, { wch: 46 }, { wch: 22 }];
+    XLSX.utils.book_append_sheet(wb, wl, 'Links');
+  }
 
   const audit = [['Symbol + number audit log (exceptions only)']];
   for (const s of data.audit) {
@@ -43,13 +54,13 @@ export function exportExcel(data) {
       for (const r of s.rows) audit.push([r.n, r.srcText, r.tgtText, r.title, r.location]);
     }
   }
-  const wa = XLSX.utils.aoa_to_sheet(audit);
+  const wa = _sheet(audit);
   wa['!cols'] = [{ wch: 6 }, { wch: 40 }, { wch: 40 }, { wch: 60 }, { wch: 24 }];
   XLSX.utils.book_append_sheet(wb, wa, 'Audit log');
 
   const inv = [['Element', data.srcLangName, 'Spanish', 'Difference']].concat(
     data.inventory.map(r => [r.label, r.src, r.tgt, r.differs ? r.tgt - r.src : '']));
-  const wi = XLSX.utils.aoa_to_sheet(inv);
+  const wi = _sheet(inv);
   wi['!cols'] = [{ wch: 36 }, { wch: 12 }, { wch: 12 }, { wch: 12 }];
   XLSX.utils.book_append_sheet(wb, wi, 'Inventory');
 
@@ -75,6 +86,7 @@ export function exportHtml(data) {
     data.inventory.map(r => row([r.label, r.src, r.tgt, r.differs ? (r.tgt > r.src ? '+' : '') + (r.tgt - r.src) : ''], 'td', r.differs ? 'differs' : '')).join('') + '</table>';
   h += '<h2>Discrepancies</h2><table>' + row(['#', 'Category', data.srcLangName + ' text', 'Spanish text', 'Issue', 'Location (Section/Paragraph)', data.srcLangName + ' page'], 'th') +
     data.rows.map(r => row([r.n, r.category, r.srcText, r.tgtText, r.title + ' \u2014 ' + r.message, r.location, r.page], 'td', r.severity)).join('') + '</table>';
+  if (data.links.length) h += '<h2>Links</h2><table>' + row(LINK_HEAD(data.srcLangName), 'th') + data.links.map(r => row(r, 'td')).join('') + '</table>';
   h += '<h2>Symbol + number audit log (exceptions only)</h2>';
   for (const s of data.audit) {
     h += '<h3>' + _esc(s.name) + ' \u2014 ' + (s.rows.length ? s.rows.length + ' exception(s)' : 'no exceptions') + '</h3>';
@@ -89,4 +101,28 @@ export function exportHtml(data) {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+/** The link table to fill in: the workbook COMeT's Final Check writes ("Export links") and both read back. */
+export function exportLinks(aoa, srcLangName, srcFile) {
+  if (typeof XLSX === 'undefined') { alert('The spreadsheet library did not load.'); return; }
+  const other = srcLangName !== 'English';
+  // "Original address" is the other name the import knows for the column.
+  const head = aoa[0].map(h => !other ? h : h === 'English address' ? 'Original address' : h === 'English sentence' ? 'Original sentence' : h);
+  const wb = XLSX.utils.book_new();
+  const ws = _sheet([head].concat(aoa.slice(1)));
+  ws['!cols'] = [{ wch: 30 }, { wch: 45 }, { wch: 45 }, { wch: 60 }, { wch: 60 }, { wch: 18 }, { wch: 7 }, { wch: 12 }, { wch: 30 }];
+  ws['!autofilter'] = { ref: 'A1:I' + aoa.length };
+  XLSX.utils.book_append_sheet(wb, ws, 'Links');
+  const help = _sheet([
+    ['How to use this file'],
+    ['1. Write the Spanish address of each link in the column "Spanish address".'],
+    ['2. Leave the cell empty when the translation keeps the address of the original.'],
+    ['3. In Final Check, open the tab Links and click "Import link table" (in COMeT: Transformations, "Import link table").'],
+    ['The columns after "Spanish address" are there to help you find the Spanish page; they are not read.'],
+    ['Do not rename the column headings of the sheet "Links".']
+  ]);
+  help['!cols'] = [{ wch: 100 }];
+  XLSX.utils.book_append_sheet(wb, help, 'How to use');
+  XLSX.writeFile(wb, srcFile.replace(/\.docx$/i, '') + '_links.xlsx');
 }
