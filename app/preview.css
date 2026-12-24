@@ -189,3 +189,7 @@
 /* Moved text is a change of PLACE, not of wording: a dotted underline tells it
    apart from an ordinary insertion or deletion. */
 .fc-trk-moved {text-decoration-style:dotted;}
+
+/* A floating paragraph (Word's frame), drawn where the file anchors it */
+.fc-floating { border: 1px dashed #b8c4d3; border-radius: 4px; }
+.fc-floating::before { content: attr(data-floating); display: block; font: 600 9px/1.6 system-ui, sans-serif; color: #64748b; text-indent: 0; text-align: left; padding: 0 4px; }

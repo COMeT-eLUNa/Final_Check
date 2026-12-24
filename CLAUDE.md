@@ -40,7 +40,18 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
   taken out -> link table. An analysis whose files changed meanwhile is dropped.
 - Not in the app (they depend on COMeT's transformations): `formatting`, `fmtlists`, the corrections.
 
-## The engine is COMeT's, byte for byte
+## Trial round (user's decision, 2026-12-24): changes go ONLY into the app for now
+The user is testing the app and corrections pile up here; they go to COMeT together AT THE END, when the user says so. Until
+then the shared files listed below DIFFER on purpose: do not copy COMeT's over them, and add each change to this list.
+PENDING FOR COMeT:
+- 0.12.1: floating paragraphs, `para.frame` (docx-model), `_pairFloats` (align), `settled` in fillGaps (align-extra), the mark
+  `.fc-floating` (preview-renderer + `app/preview.css`); `_findEsTimes` (core/number-format-es: "10.00 a 13.00 horas");
+  `_centuryFacts` (checks: "siglo XXI"); `weekdaysOf` (changed + checks); `table-notes.js` (new, called by analysis);
+  `tests/trial-round.test.mjs`.
+DECIDED AGAINST by the user (2026-12-24): do NOT read a cell with several paragraphs as several rows of the other table. Such
+tables (one row in English, one row per paragraph in Spanish) keep giving row findings.
+
+## The engine is COMeT's, byte for byte (outside a trial round)
 `COMeT-eLUNa/COMeT_productividad` holds THE SAME FILES at the same paths; a change goes into BOTH repositories (one PR in
 each) and is measured on real documents before: in `modules/final-check/` analysis, align, align-extra, changed, checks,
 consistency, docx-model, export-verify, hidden-text, link-card, link-table, list-sort, note-calls, preview-renderer,

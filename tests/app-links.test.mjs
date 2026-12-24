@@ -77,7 +77,7 @@ const A = 'https://www.un.org/en/a', AS = 'https://www.un.org/es/a', B = 'https:
 {
   // Every message of the engine that names one of COMeT's tools has its rule: its strings, joined as the code joins them.
   const COMET = /Transformation|\bFIX\b|Sort A|\b[Uu]se Ignore\b|suggested below|lights up|you drag|\bDrag\b|eLUNa export/;
-  for (const f of ['checks', 'consistency', 'un-checks', 'changed', 'align-extra', 'analysis']) {
+  for (const f of ['checks', 'consistency', 'un-checks', 'changed', 'align-extra', 'analysis', 'table-notes']) {
     let code = readFileSync(REPO_DIR + '/modules/final-check/' + f + '.js', 'utf8');
     code = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/([;{}]) *\/\/ .*$/gm, '$1');
     code = code.replace(/\\u2013/g, '\u2013').replace(/'\s*\+\s*'/g, '').replace(/'\s*\+\s*why\s*\+\s*'/g, 'the reason')

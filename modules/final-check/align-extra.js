@@ -230,7 +230,9 @@ export function fillGaps(src, tgt, alignment) {
     }
     return out.filter(p => p && p.loc.area === 'body' && (p.text || '').trim());
   };
-  const sOrd = order(src), tOrd = order(tgt);
+  // A floating paragraph already paired (align.js) is out of the order: it is no neighbour of anything.
+  const settled = (map) => (p) => !(p.frame && map.get(p.id) !== null && map.get(p.id) !== undefined);
+  const sOrd = order(src).filter(settled(alignment.srcToTgt)), tOrd = order(tgt).filter(settled(alignment.tgtToSrc));
   const tPos = new Map(tOrd.map((p, i) => [p.id, i]));
   const aligned = (id) => { const t = alignment.srcToTgt.get(id); return t !== null && t !== undefined && tPos.has(t); };
   let n = 0, i = 0;

@@ -388,6 +388,32 @@ function _reconcileSplits(aParas, bParas, aToB, bToA) {
   }
 }
 
+/**
+ * The floating paragraphs of both bodies that say the same: [{ s, t, score }]. The best pair first; a pair needs a
+ * figure, a symbol or an acronym in common, or to be the only one of its kind on each side.
+ */
+function _pairFloats(srcBody, tgtBody) {
+  const of = (list) => list.filter(p => p.frame && (p.text || '').trim());
+  const S = of(srcBody), T = of(tgtBody);
+  if (!S.length || !T.length) return [];
+  const fs = S.map(_features), ft = T.map(_features);
+  const cand = [];
+  S.forEach((s, i) => T.forEach((t, j) => {
+    const shared = _tokenOverlap(fs[i].tokens, ft[j].tokens);
+    if (!shared && !(S.length === 1 && T.length === 1 && shared === null)) return;
+    const near = 1 - Math.abs(i / S.length - j / T.length);   // the same text twice: in their order
+    cand.push({ i, j, score: _sim(fs[i], ft[j]), near });
+  }));
+  cand.sort((a, b) => (b.score - a.score) || (b.near - a.near));
+  const si = new Set(), tj = new Set(), out = [];
+  for (const c of cand) {
+    if (si.has(c.i) || tj.has(c.j) || c.score < MIN_PAIR_SCORE) continue;
+    si.add(c.i); tj.add(c.j);
+    out.push({ s: S[c.i], t: T[c.j], score: c.score });
+  }
+  return out;
+}
+
 export function alignModels(src, tgt) {
   const srcToTgt = new Map();
   const tgtToSrc = new Map();
@@ -421,8 +447,18 @@ export function alignModels(src, tgt) {
     for (const p of list) take(p);
     return out;
   };
-  const srcBody = bodyOf(src);
-  const tgtBody = bodyOf(tgt);
+  let srcBody = bodyOf(src);
+  let tgtBody = bodyOf(tgt);
+  // FLOATING paragraphs (docx-model.js para.frame: "* E/CN.6/2027/1." at the foot of the title page) are paired by
+  // what they say, not by where they are anchored: each file anchors them somewhere else and Word draws them in the
+  // same place. In the DP they shifted the paragraphs around. One with no counterpart stays in the DP, in its place.
+  const floats = _pairFloats(srcBody, tgtBody);
+  for (const f of floats) record(f.s, f.t, f.score);
+  if (floats.length) {
+    const taken = new Set(floats.flatMap(f => [f.s, f.t]));
+    srcBody = srcBody.filter(p => !taken.has(p));
+    tgtBody = tgtBody.filter(p => !taken.has(p));
+  }
   // EMPTY paragraphs are left out of the DP and paired afterwards, in order, between the paragraphs
   // with text paired around them. They carry nothing to align on, and one side's spacing (an empty paragraph
   // between every signature of the cover letter of an Arabic original, none in the Spanish) made the DP pair

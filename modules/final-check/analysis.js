@@ -22,6 +22,7 @@ import { alignModels } from './align.js';
 import { repairAlignment, joinedModel, placeOnCell, placeFixOnCell, inRunningHeaderFooter } from './align-extra.js';
 import { runChecksStaged, CHECK_STAGES } from './checks.js';
 import { runUnChecksStaged, UN_CHECK_STAGES, untranslatedPart, layoutTables, contentsParts } from './un-checks.js';
+import { tableNoteIssues } from './table-notes.js';
 import { langInfo } from './source-lang.js';
 
 const _none = (v) => v === null || v === undefined;
@@ -69,6 +70,10 @@ export function* analysisStaged(ctx, opts) {
       if (_none(i.srcParaId) && _none(i.tgtParaId) && /^Different number of/.test(i.title || '')) continue;
     }
     issues.push(i);
+  }
+  // Counted table by table, on the documents as they are (no joined rows).
+  if (opts.footnotes) for (const i of tableNoteIssues(src, tgt, alignment)) {
+    if (!(part && part.srcIds.has(i.srcParaId)) && !toc.src.paraIds.has(i.srcParaId)) issues.push(i);
   }
   if (part && opts.untranslated) {
     const first = !_none(part.srcFirst) ? (src.paras[part.srcFirst].text || '').trim().slice(0, 60) : '';
