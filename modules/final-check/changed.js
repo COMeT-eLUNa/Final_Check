@@ -1,5 +1,5 @@
 /**
- * changed.js - What a translation CHANGED: a figure, a month, a reference ("article 4" -> "articulo 5") or a small
+ * changed.js - What a translation CHANGED: a figure, a month, a day of the week, a reference ("article 4" -> "articulo 5") or a small
  * number ("3 countries" -> "cuatro paises") that is one thing in the original and another in the translation.
  * SAME FILE in COMeT and in the stand-alone Final Check app.
  *
@@ -41,6 +41,45 @@ export function monthsOf(text, lang) {
   if (!_monthRe[lang]) _monthRe[lang] = MONTHS[lang].map(x => new RegExp('(?<![\\p{L}])' + (lang === 'ar' ? '(?:[\u0648\u0628\u0644\u0641])?' : '') + '(?:' + x + ')(?![\\p{L}])', 'gu'));
   _monthRe[lang].forEach((re, i) => { re.lastIndex = 0; while ((m = re.exec(t)) !== null) out.push({ v: i + 1, start: m.index, end: m.index + m[0].length, raw: m[0] }); });
   return out.sort((a, b) => a.start - b.start);
+}
+
+// ------------------------------------------------------------------
+// Days of the week
+// ------------------------------------------------------------------
+
+// Sunday first, as Date.getUTCDay counts. The Russian "\u0441\u0440\u0435\u0434\u0430" is also "environment" and the Arabic names are also
+// numbers ("two", "one"): those count only beside a date, or after the word for "day".
+const DAYS = {
+  en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+  es: ['domingo', 'lunes', 'martes', 'mi\u00e9rcoles', 'jueves', 'viernes', 's\u00e1bado'],
+  fr: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'],
+  ru: ['\u0432\u043e\u0441\u043a\u0440\u0435\u0441\u0435\u043d\u044c[\u0435\u044f\u044e]', '\u043f\u043e\u043d\u0435\u0434\u0435\u043b\u044c\u043d\u0438\u043a\\p{L}{0,2}', '\u0432\u0442\u043e\u0440\u043d\u0438\u043a\\p{L}{0,2}', '\u0441\u0440\u0435\u0434[\u0430\u0443](?=,?[ \u00a0]*\\d)', '\u0447\u0435\u0442\u0432\u0435\u0440\u0433\\p{L}{0,2}', '\u043f\u044f\u0442\u043d\u0438\u0446\\p{L}{1,2}', '\u0441\u0443\u0431\u0431\u043e\u0442\\p{L}{1,2}'],
+  ar: ['\u0627\u0644\u0623\u062d\u062f', '\u0627\u0644(?:\u0627|\u0625)\u062b\u0646\u064a\u0646', '\u0627\u0644\u062b\u0644\u0627\u062b\u0627\u0621', '\u0627\u0644\u0623\u0631\u0628\u0639\u0627\u0621', '\u0627\u0644\u062e\u0645\u064a\u0633', '\u0627\u0644\u062c\u0645\u0639\u0629', '\u0627\u0644\u0633\u0628\u062a']
+};
+const _dayRe = {};
+/** The days of the week a text names: [{ v: 0-6, start, end, raw }]. */
+export function weekdaysOf(text, lang) {
+  const t = String(text || ''), out = [];
+  let m;
+  if (lang === 'zh') {
+    const re = /(?:\u661f\u671f|\u793c\u62dc|(?<![\d\u4e00\u4e8c\u4e24\u4e09\u6bcf\u51e0])\u5468)([\u65e5\u5929\u4e00\u4e8c\u4e09\u56db\u4e94\u516d])(?![\u4e2a\u6b21\u5e74\u5929])/g;
+    while ((m = re.exec(t)) !== null) out.push({ v: m[1] === '\u5929' ? 0 : '\u65e5\u4e00\u4e8c\u4e09\u56db\u4e94\u516d'.indexOf(m[1]), start: m.index, end: m.index + m[0].length, raw: m[0] });
+    return out;
+  }
+  if (!DAYS[lang]) return out;
+  if (!_dayRe[lang]) _dayRe[lang] = DAYS[lang].map(x => (lang === 'ar'
+    ? new RegExp('(?<=\u064a\u0648\u0645[ \u00a0])' + x + '(?!\\p{L})|(?<!\\p{L})' + x + '(?=[ \u00a0,\u060c]*\\d)', 'gu')
+    : new RegExp('(?<!\\p{L})(?:' + x + ')(?!\\p{L})', lang === 'en' ? 'gu' : 'giu')));
+  _dayRe[lang].forEach((re, i) => { re.lastIndex = 0; while ((m = re.exec(t)) !== null) out.push({ v: i, start: m.index, end: m.index + m[0].length, raw: m[0] }); });
+  return out.sort((a, b) => a.start - b.start);
+}
+/** What the calendar says of the date right after a day of the week in Spanish ("martes 10 de marzo de 2027"), or ''. */
+function _calendarNote(tText, day) {
+  const m = /^,?[ \u00a0]*(\d{1,2})[ \u00a0]+de[ \u00a0]+(\p{L}+)[ \u00a0]+de[ \u00a0]+(\d{4})(?!\d)/u.exec(String(tText).slice(day.end));
+  const mon = m ? monthsOf(m[2].toLowerCase(), 'es')[0] : null;
+  if (!mon) return '';
+  const d = new Date(Date.UTC(+m[3], mon.v - 1, +m[1]));
+  return d.getUTCDate() === +m[1] ? 'That date is a ' + DAYS.en[d.getUTCDay()] + ' (' + DAYS.es[d.getUTCDay()] + ').' : '';
 }
 
 // ------------------------------------------------------------------
@@ -173,7 +212,7 @@ const _set = (list) => new Set(list.map(x => x.v));
  *   figures of each ({ value, start, end, raw }); sGuards / tGuards: spans never read (symbols, addresses);
  *   sSkip / tSkip: length of the paragraph's own label.
  *   `scale` [value, value]: the same digits with another value (decimal point read as thousands).
- * @returns {Array<{ kind: 'ref'|'month'|'figure'|'small', s: {start,end,raw}, t: {start,end,raw} }>}
+ * @returns {Array<{ kind: 'ref'|'month'|'weekday'|'figure'|'small', s: {start,end,raw}, t: {start,end,raw} }>}
  */
 export function changedParts(o) {
   const out = [], lang = o.srcLang || 'en';
@@ -195,6 +234,12 @@ export function changedParts(o) {
   // Months.
   const sM = monthsOf(o.sNum, lang), tM = monthsOf(o.tText, 'es');
   if (sM.length && tM.length) add('month', _swap(sM, tM, _set(monthsOf(o.sAround, lang)), _set(monthsOf(o.tAround, 'es'))));
+  // Days of the week, with what the calendar says when the date is whole.
+  const sD = weekdaysOf(o.sText, lang), tD = weekdaysOf(o.tText, 'es');
+  if (sD.length && tD.length) {
+    const r = _swap(sD, tD, _set(weekdaysOf(o.sAround, lang)), _set(weekdaysOf(o.tAround, 'es')));
+    if (r) add('weekday', r, { note: _calendarNote(o.tText, r.t) });
+  }
   // Figures over 10.
   // 2.977 billion and 2 977 million come out of the multiplication a hair apart.
   const val = (v) => Number(Number(v).toPrecision(10));

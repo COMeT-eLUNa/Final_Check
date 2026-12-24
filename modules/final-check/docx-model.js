@@ -865,6 +865,14 @@ function _makeParas(pEl, loc, ctx, model) {
   const resolved = _resolveStyle(ctx.styles, styleId, ctx.styleMemo, 0);
   // Inside a Word content control? ('whole' / 'part', see _ccOf.)
   const cc = _ccOf(pEl);
+  // A FLOATING paragraph (Word's frame, w:framePr): it is drawn where the frame says (the foot of the page, for the
+  // "* A/79/150." of a title page), wherever its anchor is in the text. A drop capital is part of its paragraph.
+  let frame = null;
+  for (const c of (pPrEl ? pPrEl.childNodes : [])) {
+    if (c.nodeType === 1 && c.localName === 'framePr' && !/^(?:drop|margin)$/.test(_attr(c, 'dropCap') || '')) {
+      frame = { bottom: _attr(c, 'yAlign') === 'bottom' };
+    }
+  }
   const directPPr = _readParaProps(pPrEl);
   const fmt = { ...ctx.styles.defaultPPr, ...resolved.pPr, ...directPPr };
   const baseRPr = { ...ctx.styles.defaultRPr, ...resolved.rPr };
@@ -989,6 +997,7 @@ function _makeParas(pEl, loc, ctx, model) {
       baseMarks
     };
     if (cc) para.cc = cc;
+    if (frame) para.frame = frame;
     model.paras.push(para);
     for (const id of fnRefs) model.fnRefOrder.push(id);
     for (const id of enRefs) model.enRefOrder.push(id);
@@ -1003,6 +1012,7 @@ function _makeParas(pEl, loc, ctx, model) {
       _el: pEl, _seg: { index: 0, total: 1 }, baseMarks
     };
     if (cc) para.cc = cc;
+    if (frame) para.frame = frame;
     model.paras.push(para);
     made.push(para);
   }

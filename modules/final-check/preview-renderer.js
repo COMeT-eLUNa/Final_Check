@@ -359,6 +359,11 @@ function _renderPara(model, para, paraDecor, linkSpans, originSpans, view, body)
   const el = document.createElement('div');
   el.className = 'fc-para' + (para.isHeading ? ' fc-heading' : '');
   el.dataset.pid = String(para.id);
+  // A floating paragraph (Word's frame) is shown where the file anchors it: said so, since Word draws it elsewhere.
+  if (para.frame && (para.text || '').trim()) {
+    el.classList.add('fc-floating');
+    el.dataset.floating = para.frame.bottom ? 'Floating note: Word shows it at the foot of the page' : 'Floating text: Word shows it where its frame says';
+  }
   _applyParaFmt(el, para.fmt, !!body);
 
   const decor = paraDecor ? paraDecor.get(para.id) : null;

@@ -205,6 +205,23 @@ export function extractNumbers(text, lang, prof) {
   return out;
 }
 
+const ROMAN = { I: 1, V: 5, X: 10, L: 50 };
+/** The centuries of a Spanish text ("siglo XXI", "siglos XIX y XX") as figures: the original may write them so. */
+function _centuryFacts(text) {
+  const out = [];
+  const re = /\bsiglos?[ \u00a0]+([IVXL]+(?:[ \u00a0]*(?:,|[-\u2013]|\b[yaeo]\b|\bal\b)[ \u00a0]*[IVXL]+)*)\b/g;
+  let m;
+  while ((m = re.exec(String(text || ''))) !== null) {
+    const at = m.index + m[0].length - m[1].length;
+    for (const r of m[1].matchAll(/[IVXL]+/g)) {
+      const d = [...r[0]].map(c => ROMAN[c]);
+      const value = d.reduce((n, v, i) => n + (v < (d[i + 1] || 0) ? -v : v), 0);
+      out.push({ raw: r[0], start: at + r.index, end: at + r.index + r[0].length, value, key: String(value), magnitude: 1, century: true });
+    }
+  }
+  return out;
+}
+
 /** EN times in a source text -> facts with the expected ES 24h counterpart. */
 function _timeFacts(text) {
   const out = [];
@@ -1422,7 +1439,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
     for (const tp of tgt.paras) {
       // Digits PLUS numbers the ES target spelled out ("cincuenta y nueve"),
       // so a spelled target still counts as coverage for a source figure.
-      const facts = extractNumbers(tp.text, 'es').concat(spelledNumberFacts(tp.text, 'es'));
+      const facts = extractNumbers(tp.text, 'es').concat(spelledNumberFacts(tp.text, 'es'), _centuryFacts(tp.text));
       tgtFactsByPara.set(tp.id, facts);
       for (const f of facts) { tgtAllKeys.add(f.key); tgtAllValues.push(f.value); }
     }
@@ -1517,20 +1534,20 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
       let parts = [];
       try {
         parts = changedParts({ sText: para.text || '', tText: tp.text || '', sNum: _enNumeralsOf(para.text || '', srcLang), sAround: sNear, tAround: tNear, srcLang,
-          sFacts: srcFacts, tFacts: tgtFactsByPara.get(tp.id) || [],
+          sFacts: srcFacts, tFacts: (tgtFactsByPara.get(tp.id) || []).filter(f => !f.century || srcFacts.some(x => x.value === f.value)),
           sNearFacts: extractNumbers(sNear, 'en'), tNearFacts: (tgtFactsByPara.get(tp.id - 1) || []).concat(tgtFactsByPara.get(tp.id + 1) || []),
           sGuards: _protectedSpans(para.text || ''), tGuards: _protectedSpans(tp.text || ''), sSkip: markerLen, tSkip: _leadingMarkerLen(tp.text) });
       } catch (_) { parts = []; }
       for (const c of parts) {
         if (reported.some(r => c.s.start < r.end && c.s.end > r.start)) continue;   // "Missing figure" said it
-        const what = { ref: 'Reference', month: 'Month', figure: 'Figure', small: 'Small number' }[c.kind];
+        const what = { ref: 'Reference', month: 'Month', weekday: 'Day of the week', figure: 'Figure', small: 'Small number' }[c.kind];
         add({
           check: 'numbers',
           severity: c.scale ? 'error' : 'warn',
           title: c.scale ? 'Same digits, another value: "' + c.s.raw + '" -> "' + c.t.raw + '"' : what + ' changed? "' + c.s.raw + '" -> "' + c.t.raw + '"',
           sigKey: 'chg-' + c.kind + '@' + c.s.start,
           message: c.scale ? 'The source says ' + _plainFigure(c.scale[0]) + ' and the target ' + _plainFigure(c.scale[1]) + ': a decimal sign was read as a thousands separator, or the other way round.'
-            : 'This paragraph says "' + c.s.raw + '" in the source and not in the target, which says "' + c.t.raw + '" where the source does not. Check it.',
+            : 'This paragraph says "' + c.s.raw + '" in the source and not in the target, which says "' + c.t.raw + '" where the source does not. Check it.' + (c.note ? ' ' + c.note : ''),
           srcParaId: para.id,
           tgtParaId: tgtId,
           srcSpans: [{ start: c.s.start, end: c.s.end }],

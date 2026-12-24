@@ -180,9 +180,10 @@ function _toEs24(t) {
     return Hstr + '.' + MM;
 }
 
-// Find Spanish 24h times written as "13.45 horas".
+// Find Spanish 24h times written as "13.45 horas". Several times share one "horas": "10.00 a 13.00 horas",
+// "de las 10.00 a las 13.00 horas", "a las 10.00, 12.30 y 15.00 horas".
 function _findEsTimes(txt) {
-    const re = /\b(\d{1,2})\.(\d{2})\s*horas?\b/gi;
+    const re = /\b(\d{1,2})\.(\d{2})(?=(?:\s*(?:,|[-\u2010-\u2013]|\b(?:a|y|e|o|u|hasta)\b)\s*(?:las?\s+)?\d{1,2}\.\d{2}){0,6}\s*horas?\b)/gi;
     const out = [];
     let m;
     while ((m = re.exec(txt)) !== null) {
