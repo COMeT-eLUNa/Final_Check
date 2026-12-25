@@ -32,6 +32,36 @@
 <div id="status" class="status">Drop the original and the Spanish translation on the two previews below (or use Open&#8230;), then click Analyze. Files are processed in this browser: nothing is uploaded.</div>
 
 <main class="main">
+  <section class="previews">
+    <div class="pane" id="paneSrc" title="Drop the original (.docx) here. You can also drop both files at once, and the PDF of the original to see the page of each finding.">
+      <div class="pane-head">
+        <span class="pane-title">Original</span>
+        <select id="srcLang" title="Language of the original"></select>
+        <span class="file-name"></span>
+        <button class="cc-chip" type="button" hidden></button>
+        <span class="file-info muted"></span>
+        <button class="btn small pane-open" title="Choose the original (.docx)">Open&#8230;</button>
+        <input type="file" accept=".docx" hidden>
+        <button id="btnPdf" class="btn small" type="button">PDF for pages&#8230;</button>
+        <input type="file" id="pdfFile" accept=".pdf" hidden>
+      </div>
+      <div id="prevSrc" class="pane-body"></div>
+      <div class="pane-drop-veil" aria-hidden="true"><span>Drop the original here</span></div>
+    </div>
+    <div class="pane" id="paneTgt" title="Drop the Spanish translation (.docx) here. You can also drop both files at once.">
+      <div class="pane-head">
+        <span class="pane-title">Spanish translation</span>
+        <span class="file-name"></span>
+        <button class="cc-chip" type="button" hidden></button>
+        <span class="file-info muted"></span>
+        <button class="btn small pane-open" title="Choose the Spanish translation (.docx)">Open&#8230;</button>
+        <input type="file" accept=".docx" hidden>
+      </div>
+      <div id="prevTgt" class="pane-body"></div>
+      <div class="pane-drop-veil" aria-hidden="true"><span>Drop the Spanish translation here</span></div>
+    </div>
+  </section>
+  <div id="splitter" class="splitter" title="Drag to resize"></div>
   <section id="results" class="results">
     <nav class="tabs">
       <button id="tab-findings" class="tab">Findings <span id="tabFindingsCount" class="count"></span></button>
@@ -84,36 +114,6 @@
     <div id="panel-audit" class="panel" hidden>
       <p class="muted">Secondary pass over the high-risk areas: document symbols, the title page, monetary amounts, casualty counts and every figure. Exceptions only.</p>
       <div id="auditBody"></div>
-    </div>
-  </section>
-  <div id="splitter" class="splitter" title="Drag to resize"></div>
-  <section class="previews">
-    <div class="pane" id="paneSrc" title="Drop the original (.docx) here. You can also drop both files at once, and the PDF of the original to see the page of each finding.">
-      <div class="pane-head">
-        <span class="pane-title">Original</span>
-        <select id="srcLang" title="Language of the original"></select>
-        <span class="file-name"></span>
-        <button class="cc-chip" type="button" hidden></button>
-        <span class="file-info muted"></span>
-        <button class="btn small pane-open" title="Choose the original (.docx)">Open&#8230;</button>
-        <input type="file" accept=".docx" hidden>
-        <button id="btnPdf" class="btn small" type="button">PDF for pages&#8230;</button>
-        <input type="file" id="pdfFile" accept=".pdf" hidden>
-      </div>
-      <div id="prevSrc" class="pane-body"></div>
-      <div class="pane-drop-veil" aria-hidden="true"><span>Drop the original here</span></div>
-    </div>
-    <div class="pane" id="paneTgt" title="Drop the Spanish translation (.docx) here. You can also drop both files at once.">
-      <div class="pane-head">
-        <span class="pane-title">Spanish translation</span>
-        <span class="file-name"></span>
-        <button class="cc-chip" type="button" hidden></button>
-        <span class="file-info muted"></span>
-        <button class="btn small pane-open" title="Choose the Spanish translation (.docx)">Open&#8230;</button>
-        <input type="file" accept=".docx" hidden>
-      </div>
-      <div id="prevTgt" class="pane-body"></div>
-      <div class="pane-drop-veil" aria-hidden="true"><span>Drop the Spanish translation here</span></div>
     </div>
   </section>
 </main>

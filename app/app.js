@@ -499,7 +499,7 @@ function renderFindings() {
   $('emptyFindings').hidden = !!rows.length;
   $('emptyFindings').textContent = state.findings.length
     ? 'No finding matches the filters.'
-    : (state.alignment ? 'No findings: the checks found no discrepancy.' : 'Drop the original and the Spanish translation on the previews below, then click Analyze.');
+    : (state.alignment ? 'No findings: the checks found no discrepancy.' : 'Drop the original and the Spanish translation on the previews above, then click Analyze.');
   const frag = document.createDocumentFragment();
   for (const r of rows) {
     const tr = document.createElement('tr');
@@ -813,13 +813,13 @@ function showTab(name) {
 
 function wireSplitter() {
   const sp = $('splitter');
-  const top = $('results');
+  const box = $('results');   // under the splitter: dragging up makes it taller
   const saved = parseInt(localStorage.getItem('fc_split') || '', 10);
-  if (saved > 120) top.style.height = saved + 'px';
+  if (saved > 120) box.style.height = saved + 'px';
   let y0 = 0, h0 = 0;
-  const move = (e) => { const h = Math.max(120, Math.min(window.innerHeight - 160, h0 + e.clientY - y0)); top.style.height = h + 'px'; };
-  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); localStorage.setItem('fc_split', String(top.offsetHeight)); };
-  sp.addEventListener('pointerdown', (e) => { y0 = e.clientY; h0 = top.offsetHeight; document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); e.preventDefault(); });
+  const move = (e) => { const h = Math.max(120, Math.min(box.parentElement.clientHeight - 146, h0 - (e.clientY - y0))); box.style.height = h + 'px'; };
+  const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); localStorage.setItem('fc_split', String(box.offsetHeight)); };
+  sp.addEventListener('pointerdown', (e) => { y0 = e.clientY; h0 = box.offsetHeight; document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); e.preventDefault(); });
 }
 
 function reportData() {

@@ -8,7 +8,7 @@
  * ASCII ONLY.
  */
 
-const CACHE = 'final-check-0.12.1';
+const CACHE = 'final-check-0.12.2';
 
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',

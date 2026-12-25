@@ -36,6 +36,7 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
   60 documents). A finding's signature is what it says + the text of its two paragraphs, never their numbers.
 - `app/wording.js`: the engine's messages name COMeT's tools (Transformations, FIX, Sort A-Z, Ignore); they are reworded
   here, never in the shared files. `tests/app-links.test.mjs` fails when a new message has no rule.
+- Layout (user's choice, 2026-12-25): the PREVIEWS on top, the tabs with the results below.
 - Analysis: `maskHiddenText` -> `prepareAnalysis` -> `analysisStaged` (`modules/final-check/analysis.js`) -> disabled checks
   taken out -> link table. An analysis whose files changed meanwhile is dropped.
 - Not in the app (they depend on COMeT's transformations): `formatting`, `fmtlists`, the corrections.
