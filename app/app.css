@@ -45,12 +45,12 @@ button { font: inherit; }
 .status { padding: 5px 14px; font-size: 12px; color: var(--text-muted); flex-shrink: 0; border-bottom: 1px solid var(--border); background: var(--bg); }
 .status.error { color: var(--err); font-weight: 600; }
 
-/* Main area: results on top, previews below */
+/* Main area: the previews on top, the results below */
 .main { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
-.results { height: 45vh; min-height: 120px; display: flex; flex-direction: column; background: var(--bg-surface); flex-shrink: 0; }
+.results { height: 45vh; min-height: 120px; display: flex; flex-direction: column; background: var(--bg-surface); flex-shrink: 1; }
 .splitter { height: 6px; cursor: row-resize; background: var(--border); flex-shrink: 0; }
 .splitter:hover { background: #9cc3e6; }
-.previews { flex: 1 1 auto; display: flex; min-height: 0; gap: 1px; background: var(--border); }
+.previews { flex: 1 1 0; display: flex; min-height: 140px; gap: 1px; background: var(--border); }
 .pane { flex: 1 1 50%; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #e9ecf1; position: relative; }
 .pane-head {
   padding: 4px 10px; font-size: 12px; background: var(--bg-surface); border-bottom: 1px solid var(--border); flex-shrink: 0;
