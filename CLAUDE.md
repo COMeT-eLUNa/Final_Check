@@ -49,8 +49,15 @@ PENDING FOR COMeT:
   `.fc-floating` (preview-renderer + `app/preview.css`); `_findEsTimes` (core/number-format-es: "10.00 a 13.00 horas");
   `_centuryFacts` (checks: "siglo XXI"); `weekdaysOf` (changed + checks); `table-notes.js` (new, called by analysis);
   `tests/trial-round.test.mjs`.
-DECIDED AGAINST by the user (2026-12-24): do NOT read a cell with several paragraphs as several rows of the other table. Such
-tables (one row in English, one row per paragraph in Spanish) keep giving row findings.
+- 0.13.0: `reading-order.js` (new, called by prepareAnalysis after repairAlignment), its two findings in analysis ("Different
+  structure here", "rows in another order"), the jump of numbering whose missing label is in a table (un-checks
+  `_checkSequenceOf`); `tests/reading-order.test.mjs`.
+FILES LAID OUT DIFFERENTLY (user's decision, 2026-12-25, which replaces that of the 24th about cells and rows): the two files
+may have different structures with no pattern. `followReadingOrder` acts only where alignModels left something alone or paired
+badly, and keeps the old pairs unless the new ones explain the text better by the same measure. THE RISK IS HIDING AN
+OMISSION: a paragraph joined to its neighbour must leave a trace in the text (`_trace`). Before touching its numbers, measure
+three things: published pairs as they are (no new findings), the same pairs with their structure altered on purpose, and
+paragraphs deleted ONE BY ONE (each must give a finding).
 
 ## The engine is COMeT's, byte for byte (outside a trial round)
 `COMeT-eLUNa/COMeT_productividad` holds THE SAME FILES at the same paths; a change goes into BOTH repositories (one PR in

@@ -896,6 +896,8 @@ function _checkSequenceOf(model, side, alignment, add, mirror) {
     for (let k = stack.length - 2; k >= 0; k--) if (stack[k].value + 1 === l.value) { back = k; break; }
     if (back !== -1) { stack.length = back + 1; stack[back] = cur; continue; }
     stack[stack.length - 1] = cur;
+    // The label before this one is in a table in between (paragraphs laid out as a table): nothing is missing.
+    if (model.paras.slice(prev.id + 1, p.id).some(q => q.loc && q.loc.table !== null && q.loc.table !== undefined && q.loc.area === 'body' && ((_seqLabel(q) || {}).value === l.value - 1))) continue;
     let what;
     if (l.value === prev.value) what = 'is repeated';
     else if (l.value > prev.value + 1) what = 'jumps from ' + prev.text.trim() + ' to ' + l.text.trim();

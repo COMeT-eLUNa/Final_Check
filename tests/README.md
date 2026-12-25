@@ -10,6 +10,7 @@ Each `*.test.mjs` runs in its own process. `lib/harness.mjs` gives `check()` (an
 - `ascii.test.mjs` - every file of the app is ASCII (libs/ excepted).
 - `source-lang.test.mjs` - the language of the original: detection, figures, labels, lengths, words left behind.
 - `app-lists`, `app-links` - what only the app has: reference lists, the tab Links, what is remembered, the wording.
+- `reading-order` - files laid out differently: split and joined rows and paragraphs, and the omissions among them.
 - `trial-round` - what the trial round corrected in the app, not yet in COMeT.
 - `analysis`, `un-checks`, `align-extra`, `consistency`, `list-sort`, `link-table` - the engine: the same tests as COMeT.
 

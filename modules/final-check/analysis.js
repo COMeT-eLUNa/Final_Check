@@ -23,6 +23,7 @@ import { repairAlignment, joinedModel, placeOnCell, placeFixOnCell, inRunningHea
 import { runChecksStaged, CHECK_STAGES } from './checks.js';
 import { runUnChecksStaged, UN_CHECK_STAGES, untranslatedPart, layoutTables, contentsParts } from './un-checks.js';
 import { tableNoteIssues } from './table-notes.js';
+import { followReadingOrder } from './reading-order.js';
 import { langInfo } from './source-lang.js';
 
 const _none = (v) => v === null || v === undefined;
@@ -30,7 +31,9 @@ const _none = (v) => v === null || v === undefined;
 /** The alignment of the two models and all the checks need around it. */
 export function prepareAnalysis(src, tgt) {
   const alignment = alignModels(src, tgt);
-  const joins = repairAlignment(src, tgt, alignment);
+  // Where the two files are laid out differently, the text is paired in reading order (reading-order.js).
+  const joins = followReadingOrder(src, tgt, alignment, repairAlignment(src, tgt, alignment));
+  alignment.joins = joins;
   const toc = { src: contentsParts(src), tgt: contentsParts(tgt) };
   // The checks read their own copy of the pairs; the previews keep the whole alignment.
   const checked = { ...alignment, srcToTgt: new Map(alignment.srcToTgt), tgtToSrc: new Map(alignment.tgtToSrc) };
@@ -60,16 +63,37 @@ export function* analysisStaged(ctx, opts) {
   const sameTables = nTables(src, lay.src, toc.src) === nTables(tgt, lay.tgt, toc.tgt);
   const part = untranslatedPart(src, tgt, alignment);
   const issues = [];
+  // Where the structure is too different to pair (reading-order.js), ONE finding instead of one per paragraph.
+  const unsure = opts.paragraphs ? (alignment.unsure || []) : [];
+  const vague = { src: new Set(unsure.flatMap(z => z.src)), tgt: new Set(unsure.flatMap(z => z.tgt)) };
   for (const i of raw) {
     if (joins.length) _place(i, src, tgt, joins);
     if (inRunningHeaderFooter(src, i.srcParaId) || inRunningHeaderFooter(tgt, i.tgtParaId)) continue;
     if (toc.src.paraIds.has(i.srcParaId) || toc.tgt.paraIds.has(i.tgtParaId)) continue;
     if (sameTables && i.check === 'tables' && /^Different number of tables/.test(i.title || '')) continue;
+    if (i.check === 'paragraphs' && /counterpart$/.test(i.title || '') && (_none(i.tgtParaId) ? vague.src.has(i.srcParaId) : _none(i.srcParaId) && vague.tgt.has(i.tgtParaId))) continue;
     if (part) {
       if (part.srcIds.has(i.srcParaId) || part.tgtIds.has(i.tgtParaId)) continue;
       if (_none(i.srcParaId) && _none(i.tgtParaId) && /^Different number of/.test(i.title || '')) continue;
     }
     issues.push(i);
+  }
+  for (const z of unsure) {
+    const ids = { src: z.src.filter(id => !toc.src.paraIds.has(id) && !(part && part.srcIds.has(id))), tgt: z.tgt.filter(id => !toc.tgt.paraIds.has(id) && !(part && part.tgtIds.has(id))) };
+    if (!ids.src.length && !ids.tgt.length) continue;
+    const list = (m, l) => l.slice(0, 6).map(id => '"' + (m.paras[id].text || '').trim().replace(/\s+/g, ' ').slice(0, 50) + '"').join(', ') + (l.length > 6 ? ' and ' + (l.length - 6) + ' more' : '');
+    issues.push({ check: 'paragraphs', severity: 'error', sigKey: 'unsure',
+      title: 'Different structure here: compare it by hand',
+      message: 'The two files are laid out so differently here that ' + ids.src.length + ' paragraph(s) of the source and ' + ids.tgt.length +
+        ' of the target could not be paired. Something may be missing. Source: ' + list(src, ids.src) + '. Target: ' + list(tgt, ids.tgt) + '.',
+      srcParaId: ids.src.length ? ids.src[0] : null, tgtParaId: ids.tgt.length ? ids.tgt[0] : null, srcSpans: null, tgtSpans: null, excerpt: '' });
+  }
+  if (opts.tables) for (const [si, ti] of (alignment.reordered || [])) {
+    const first = (m, t) => { const ids = t.rows.flatMap(r => r.flatMap(c => c.paraIds)); return ids.find(id => (m.paras[id].text || '').trim()) ?? null; };
+    issues.push({ check: 'tables', severity: 'warn', sigKey: 'row-order',
+      title: 'Table ' + (si + 1) + ': rows in another order',
+      message: 'The rows of this table are not in the order of the source. They are compared by what they say. It is right for a list in alphabetical order in each language; otherwise a row was moved.',
+      srcParaId: first(src, src.tables[si]), tgtParaId: first(tgt, tgt.tables[ti]), srcSpans: null, tgtSpans: null, excerpt: '' });
   }
   // Counted table by table, on the documents as they are (no joined rows).
   if (opts.footnotes) for (const i of tableNoteIssues(src, tgt, alignment)) {
