@@ -8,12 +8,12 @@
  * ASCII ONLY.
  */
 
-const CACHE = 'final-check-0.13.0';
+const CACHE = 'final-check-0.13.1';
 
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'app/app.css', 'app/preview.css', 'app/app.js', 'app/check-catalog.js', 'app/export.js', 'app/reflists.js',
-  'app/store.js', 'app/memory.js', 'app/links.js', 'app/links-panel.js', 'app/wording.js', 'app/version.js', 'app/countries.js', 'app/pdf-pages.js', 'libs/pdfjs/pdf.min.mjs', 'libs/pdfjs/pdf.worker.min.mjs', 'libs/jszip.min.js', 'libs/xlsx.mini.min.js',
+  'app/store.js', 'app/memory.js', 'app/links.js', 'app/links-panel.js', 'app/wording.js', 'app/risk-areas.js', 'app/version.js', 'app/countries.js', 'app/pdf-pages.js', 'libs/pdfjs/pdf.min.mjs', 'libs/pdfjs/pdf.worker.min.mjs', 'libs/jszip.min.js', 'libs/xlsx.mini.min.js',
   'modules/final-check/analysis.js', 'modules/final-check/align-extra.js', 'modules/final-check/changed.js', 'modules/final-check/table-notes.js', 'modules/final-check/reading-order.js',
   'modules/final-check/link-card.js', 'modules/final-check/link-table.js', 'utils/docx-content-controls.js',
   'modules/final-check/align.js', 'modules/final-check/checks.js', 'modules/final-check/consistency.js',

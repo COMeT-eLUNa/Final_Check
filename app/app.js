@@ -16,7 +16,8 @@ import { maskHiddenText } from '../modules/final-check/hidden-text.js';
 import { renderPreview } from '../modules/final-check/preview-renderer.js';
 import { inventory, locator } from '../modules/final-check/un-checks.js';
 import { SOURCE_LANGS, DEFAULT_SOURCE_LANG, detectSourceLang, langInfo } from '../modules/final-check/source-lang.js';
-import { CHECKS, GROUPS, AUDIT_CHECKS } from './check-catalog.js';
+import { CHECKS, GROUPS } from './check-catalog.js';
+import { RISK_NOTE, categoryOf, riskAreas } from './risk-areas.js';
 import { loadLists, saveLists, listFromFile, readSheetRows } from './reflists.js';
 import { builtinCountryList, countryRows, COUNTRY_COLUMNS } from './countries.js';
 import { exportExcel, exportHtml, exportLinks } from './export.js';
@@ -39,6 +40,7 @@ const state = {
   alignment: null,
   findings: [],                   // rows shown in the table
   inventory: [],
+  checks: null,                   // the checks as they were in the analysis shown
   issues: [],                     // the engine's findings, before the link table's are added
   links: [], linkFilter: '',      // the tab "Links"
   linkTable: null,                // { name, entries } of this document, or null
@@ -357,6 +359,7 @@ async function runAnalysis() {
       if (stale()) { setStatus('The files changed during the analysis. Click Analyze again.'); return; }
     }
     state.alignment = ctx.alignment;
+    state.checks = st;
     // checks.js reports some groups together: only the checks switched on.
     state.issues = r.value.issues.filter(i => CHECKS[i.check] && st[i.check]);
     state.inventory = inventory(src, tgt, ctx.alignment);
@@ -413,7 +416,7 @@ function buildRows(issues, src, tgt) {
     sig: sigs[n],
     check: i.check,
     severity: i.severity === 'error' ? 'error' : 'warn',
-    category: CHECKS[i.check] ? CHECKS[i.check].category : i.check,
+    category: categoryOf(i),
     checkLabel: CHECKS[i.check] ? CHECKS[i.check].label : i.check,
     srcText: _sideText(src, i.srcParaId, i.srcSpans, i.srcText),
     tgtText: _sideText(tgt, i.tgtParaId, i.tgtSpans, i.tgtText),
@@ -606,7 +609,7 @@ function revealPara(host, pid) {
 }
 
 // ------------------------------------------------------------------
-// Inventory and audit log
+// Inventory and high-risk areas
 // ------------------------------------------------------------------
 
 function renderInventory() {
@@ -625,37 +628,30 @@ function renderInventory() {
   }
 }
 
-// High-risk areas of the secondary pass: amounts of money and casualty counts.
-const _MONEY_RE = /(\$|US\$|USD|EUR|\u20ac|\u00a3|dollars?|d\u00f3lares|euros?|francs?|francos|\u0434\u043e\u043b\u043b\u0430\u0440|\u7f8e\u5143|\u062f\u0648\u0644\u0627\u0631)/i;
-const _CASUALTY_RE = /(killed|dead|deaths?|died|casualt|injur|wounded|fatalit|victims?|muert|fallec|herid|v\u00edctimas|bajas|tu\u00e9s|morts?|bless\u00e9s|\u0443\u0431\u0438\u0442|\u043f\u043e\u0433\u0438\u0431|\u0440\u0430\u043d\u0435\u043d|\u6b7b|\u4f24|\u0642\u062a\u0644|\u062c\u0631\u062d|\u0648\u0641\u0627\u0629)/i;
-
 function auditSections() {
-  const active = state.findings.filter(r => !state.dismissed.has(r.sig) && AUDIT_CHECKS.indexOf(r.check) !== -1);
-  const paraText = (r) => [state.src && r.srcParaId != null && state.src.paras[r.srcParaId] ? state.src.paras[r.srcParaId].text : '',
-    state.tgt && r.tgtParaId != null && state.tgt.paras[r.tgtParaId] ? state.tgt.paras[r.tgtParaId].text : ''].join(' ');
-  const isNum = (r) => ['numbers', 'numformat', 'currency'].indexOf(r.check) !== -1;
-  return [
-    { name: 'Document symbols and links (S/..., A/..., E/...)', rows: active.filter(r => r.check === 'docsymbols' || r.check === 'symlinks' || r.check === 'linktable') },
-    { name: 'Title page: masthead and corner notation', rows: active.filter(r => r.check === 'masthead') },
-    { name: 'Names on sanctions lists', rows: active.filter(r => r.check === 'sanctions') },
-    { name: 'Monetary amounts', rows: active.filter(r => isNum(r) && (r.check === 'currency' || _MONEY_RE.test(paraText(r)))) },
-    { name: 'Casualty counts', rows: active.filter(r => isNum(r) && _CASUALTY_RE.test(paraText(r))) },
-    { name: 'All figures', rows: active.filter(r => isNum(r)) },
-    { name: 'Roman numerals and ordinal indicators', rows: active.filter(r => r.check === 'romans' || r.check === 'ordsigns') }
-  ];
+  if (!state.alignment) return [];
+  return riskAreas({ rows: state.findings, dismissed: state.dismissed, checks: state.checks, src: state.src, tgt: state.tgt, srcLang: state.srcLang });
 }
 
 function renderAudit() {
   const host = $('auditBody');
   host.textContent = '';
-  if (!state.alignment) { $('tabAuditCount').textContent = ''; const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'The audit log appears after the analysis.'; host.appendChild(p); return; }
+  if (!state.alignment) { $('tabAuditCount').textContent = ''; const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'The high-risk areas appear after the analysis.'; host.appendChild(p); return; }
   const secs = auditSections();
+  const note = document.createElement('p');
+  note.className = 'muted';
+  note.textContent = RISK_NOTE;
+  host.appendChild(note);
   const ids = new Set();
   secs.forEach(s => s.rows.forEach(r => ids.add(r.sig)));
   $('tabAuditCount').textContent = String(ids.size);
   for (const s of secs) {
     const h = document.createElement('h3');
-    h.textContent = s.name + ' \u2014 ' + (s.rows.length ? s.rows.length + ' exception(s)' : 'no exceptions');
+    h.textContent = s.name + ': ';
+    const st = document.createElement('span');
+    st.className = s.rows.length ? 'area-issues' : 'muted';
+    st.textContent = s.status;
+    h.appendChild(st);
     host.appendChild(h);
     if (!s.rows.length) continue;
     const table = document.createElement('table');
