@@ -18,6 +18,7 @@ import { inventory, locator } from '../modules/final-check/un-checks.js';
 import { SOURCE_LANGS, DEFAULT_SOURCE_LANG, detectSourceLang, langInfo } from '../modules/final-check/source-lang.js';
 import { CHECKS, GROUPS } from './check-catalog.js';
 import { RISK_NOTE, categoryOf, riskAreas } from './risk-areas.js';
+import { wireDrops } from './drop.js';
 import { loadLists, saveLists, listFromFile, readSheetRows } from './reflists.js';
 import { builtinCountryList, countryRows, COUNTRY_COLUMNS } from './countries.js';
 import { exportExcel, exportHtml, exportLinks } from './export.js';
@@ -838,10 +839,6 @@ function reportData() {
 // ------------------------------------------------------------------
 
 const _pane = (side) => $(side === 'src' ? 'paneSrc' : 'paneTgt');
-const _pdfFiles = (dt) => [...((dt && dt.files) || [])].filter(f => /\.pdf$/i.test(f.name));
-const _docxFiles = (dt) => [...((dt && dt.files) || [])].filter(f => /\.docx$/i.test(f.name));
-const _hasFiles = (dt) => !!dt && [...(dt.types || [])].includes('Files');
-
 /** An empty preview is the place to drop (or choose) its file. */
 function renderEmptyPane(side) {
   const host = side === 'src' ? $('prevSrc') : $('prevTgt');
@@ -873,20 +870,19 @@ function loadPair(files) {
     .catch(err => setStatus('Could not read the files: ' + err.message, true));
 }
 
-function _dropped(side, dt) {
-  const pdfs = _pdfFiles(dt);
+/** Files dropped on a preview (side), or anywhere else (null). */
+function _dropped(side, all) {
+  if (!all.length) { setStatus('No file came with that drag. Save the file in a folder and drop it from there.', true); return; }
+  const pdfs = all.filter(f => /\.pdf$/i.test(f.name));
+  const files = all.filter(f => /\.docx$/i.test(f.name));
   if (pdfs.length) loadPdf(pdfs[0]);
-  const files = _docxFiles(dt);
-  if (!files.length && pdfs.length) return;
   if (!files.length) {
-    if (dt && dt.files && dt.files.length) setStatus('Only .docx files can be checked.', true);
+    if (!pdfs.length) setStatus('Only .docx files can be checked, and "' + all[0].name + '" is not one.', true);
     return;
   }
-  if (files.length >= 2) {
-    if (files.length > 2) setStatus('Drop at most two files: the original and the translation.', true);
-    else loadPair(files);
-    return;
-  }
+  if (files.length > 2) { setStatus('Drop at most two files: the original and the translation.', true); return; }
+  if (files.length === 2) { loadPair(files); return; }
+  if (!side) { setStatus('Drop the file on the preview of the original or on that of the translation.', true); return; }
   loadFile(side, files[0]);
 }
 
@@ -953,33 +949,6 @@ function wirePane(side) {
   const input = pane.querySelector('input[type=file]');
   pane.querySelector('.pane-open').addEventListener('click', () => input.click());
   input.addEventListener('change', () => { if (input.files[0]) loadFile(side, input.files[0]); input.value = ''; });
-  let depth = 0; // dragenter/dragleave also fire for every child crossed
-  pane.addEventListener('dragenter', (e) => { if (!_hasFiles(e.dataTransfer)) return; e.preventDefault(); depth++; pane.classList.add('over'); });
-  pane.addEventListener('dragover', (e) => { if (!_hasFiles(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-  pane.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; pane.classList.remove('over'); } });
-  pane.addEventListener('drop', (e) => {
-    if (!_hasFiles(e.dataTransfer)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    depth = 0;
-    pane.classList.remove('over');
-    _dropped(side, e.dataTransfer);
-  });
-}
-
-/** A file dropped anywhere else must not make the browser open it (and leave the app). */
-function wirePageDrop() {
-  window.addEventListener('dragover', (e) => { if (_hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
-  window.addEventListener('drop', (e) => {
-    if (!_hasFiles(e.dataTransfer)) return;
-    e.preventDefault();
-    const pdfs = _pdfFiles(e.dataTransfer);
-    if (pdfs.length) loadPdf(pdfs[0]);
-    const files = _docxFiles(e.dataTransfer);
-    if (files.length === 2) loadPair(files);
-    else if (!files.length && pdfs.length) return;
-    else if (files.length) setStatus('Drop the file on the preview of the original or on that of the translation.', true);
-  });
 }
 
 async function init() {
@@ -1001,7 +970,7 @@ async function init() {
   $('btnPdf').addEventListener('click', () => $('pdfFile').click());
   $('pdfFile').addEventListener('change', () => { const f = $('pdfFile').files[0]; $('pdfFile').value = ''; if (f) loadPdf(f); });
   _pdfLabel();
-  wirePageDrop();
+  wireDrops({ win: window, panes: ['src', 'tgt'].map(side => ({ side, el: _pane(side) })), onFiles: _dropped });
   renderEmptyPane('src');
   renderEmptyPane('tgt');
   $('btnRun').addEventListener('click', runAnalysis);
