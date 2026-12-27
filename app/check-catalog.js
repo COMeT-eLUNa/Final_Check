@@ -77,6 +77,3 @@ export const GROUPS = [
   { name: 'Text of the translation', checks: ['untranslated', 'doubled', 'brackets', 'spacing'] },
   { name: 'Consistency', checks: ['samesrc', 'sametgt'] }
 ];
-
-/** Checks whose findings go into the symbol + number audit log. */
-export const AUDIT_CHECKS = ['numbers', 'numformat', 'currency', 'docsymbols', 'symlinks', 'masthead', 'romans', 'ordsigns', 'sanctions'];

@@ -1,9 +1,11 @@
 /**
- * export.js - The report: an Excel workbook (Findings, Links, Audit log, Inventory) and a stand-alone HTML page.
+ * export.js - The report: an Excel workbook (Findings, Links, High-risk areas, Inventory) and a stand-alone HTML page.
  * Dismissed findings are left out. The page column is "n/a": a .docx has no fixed pagination.
  *
  * ASCII ONLY: non-ASCII characters are written as \uXXXX escapes.
  */
+
+import { RISK_NOTE, RISK_TITLE } from './risk-areas.js';
 
 /** Excel takes 32,767 characters in a cell; a longer text would stop the whole export. */
 const _sheet = (aoa) => XLSX.utils.aoa_to_sheet(aoa.map(row => row.map(c => (typeof c === 'string' && c.length > 32000) ? c.slice(0, 32000) + ' [...]' : c)));
@@ -46,9 +48,9 @@ export function exportExcel(data) {
     XLSX.utils.book_append_sheet(wb, wl, 'Links');
   }
 
-  const audit = [['Symbol + number audit log (exceptions only)']];
+  const audit = [[RISK_TITLE], [RISK_NOTE]];
   for (const s of data.audit) {
-    audit.push([], [s.name, s.rows.length ? s.rows.length + ' exception(s)' : 'no exceptions']);
+    audit.push([], [s.name, s.status]);
     if (s.rows.length) {
       audit.push(['#', data.srcLangName + ' text', 'Spanish text', 'Issue', 'Location']);
       for (const r of s.rows) audit.push([r.n, r.srcText, r.tgtText, r.title, r.location]);
@@ -56,7 +58,7 @@ export function exportExcel(data) {
   }
   const wa = _sheet(audit);
   wa['!cols'] = [{ wch: 6 }, { wch: 40 }, { wch: 40 }, { wch: 60 }, { wch: 24 }];
-  XLSX.utils.book_append_sheet(wb, wa, 'Audit log');
+  XLSX.utils.book_append_sheet(wb, wa, RISK_TITLE);
 
   const inv = [['Element', data.srcLangName, 'Spanish', 'Difference']].concat(
     data.inventory.map(r => [r.label, r.src, r.tgt, r.differs ? r.tgt - r.src : '']));
@@ -87,9 +89,9 @@ export function exportHtml(data) {
   h += '<h2>Discrepancies</h2><table>' + row(['#', 'Category', data.srcLangName + ' text', 'Spanish text', 'Issue', 'Location (Section/Paragraph)', data.srcLangName + ' page'], 'th') +
     data.rows.map(r => row([r.n, r.category, r.srcText, r.tgtText, r.title + ' \u2014 ' + r.message, r.location, r.page], 'td', r.severity)).join('') + '</table>';
   if (data.links.length) h += '<h2>Links</h2><table>' + row(LINK_HEAD(data.srcLangName), 'th') + data.links.map(r => row(r, 'td')).join('') + '</table>';
-  h += '<h2>Symbol + number audit log (exceptions only)</h2>';
+  h += '<h2>' + _esc(RISK_TITLE) + '</h2><p>' + _esc(RISK_NOTE) + '</p>';
   for (const s of data.audit) {
-    h += '<h3>' + _esc(s.name) + ' \u2014 ' + (s.rows.length ? s.rows.length + ' exception(s)' : 'no exceptions') + '</h3>';
+    h += '<h3>' + _esc(s.name) + ': ' + _esc(s.status) + '</h3>';
     if (s.rows.length) h += '<table>' + row(['#', data.srcLangName + ' text', 'Spanish text', 'Issue', 'Location'], 'th') +
       s.rows.map(r => row([r.n, r.srcText, r.tgtText, r.title, r.location], 'td', r.severity)).join('') + '</table>';
   }

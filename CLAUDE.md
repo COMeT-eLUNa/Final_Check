@@ -24,7 +24,7 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
 
 ## Architecture
 - `index.html` + `app/app.js` (orchestrator: files dropped on the previews, analysis, findings table, links, inventory,
-  audit log, previews, keys), `app/check-catalog.js` (checks, groups, tooltips), `app/reflists.js` (reference lists from
+  high-risk areas, previews, keys), `app/check-catalog.js` (checks, groups, tooltips), `app/reflists.js` (reference lists from
   xlsx/csv/txt), `app/countries.js` (built-in Member States list, on unless localStorage `fc_builtin_countries` = '0'),
   `app/pdf-pages.js` (optional PDF of the original -> page column; pdf.js in `libs/pdfjs`), `app/export.js` (Excel / HTML /
   link table), `app/store.js` (IndexedDB).
@@ -34,6 +34,9 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
   (CORS): that is COMeT's "Check links", do not try it here.
 - `app/memory.js`: dismissed findings and link table per document (known by its ORIGINAL's text; IndexedDB key "memory",
   60 documents). A finding's signature is what it says + the text of its two paragraphs, never their numbers.
+- `app/risk-areas.js` (pure): the tab High-risk areas and its part of the reports. It finds nothing new: it groups the
+  findings, each in ONE area, by the words around the figure (whole words). Texts the user asked for (2026-12-27): "No issues
+  detected", never "exceptions" nor "audit log". An area says apart when nothing of the kind is in the files or it is off.
 - `app/wording.js`: the engine's messages name COMeT's tools (Transformations, FIX, Sort A-Z, Ignore); they are reworded
   here, never in the shared files. `tests/app-links.test.mjs` fails when a new message has no rule.
 - Layout (user's choice, 2026-12-25): the PREVIEWS on top, the tabs with the results below.

@@ -67,7 +67,7 @@
       <button id="tab-findings" class="tab">Findings <span id="tabFindingsCount" class="count"></span></button>
       <button id="tab-links" class="tab">Links <span id="tabLinksCount" class="count" title="Links to look at"></span></button>
       <button id="tab-inventory" class="tab">Inventory <span id="tabInventoryCount" class="count"></span></button>
-      <button id="tab-audit" class="tab">Audit log <span id="tabAuditCount" class="count"></span></button>
+      <button id="tab-audit" class="tab">High-risk areas <span id="tabAuditCount" class="count"></span></button>
       <div id="findingFilters" class="filters">
         <select id="fltSev" title="Severity"><option value="">Errors and warnings</option><option value="error">Errors only</option><option value="warn">Warnings only</option></select>
         <select id="fltCat" title="Category"></select>
@@ -76,7 +76,7 @@
         <button id="btnRestore" class="btn small" type="button" title="Bring back every finding dismissed in this document" hidden>Restore all</button>
       </div>
       <div class="export">
-        <button id="btnXlsx" class="btn small" title="Download the report as an Excel workbook (Findings, Links, Audit log, Inventory)">Excel</button>
+        <button id="btnXlsx" class="btn small" title="Download the report as an Excel workbook (Findings, Links, High-risk areas, Inventory)">Excel</button>
         <button id="btnHtml" class="btn small" title="Download the report as a web page">HTML</button>
       </div>
     </nav>
@@ -112,7 +112,6 @@
       <p id="emptyInventory" class="muted empty">The inventory appears after the analysis.</p>
     </div>
     <div id="panel-audit" class="panel" hidden>
-      <p class="muted">Secondary pass over the high-risk areas: document symbols, the title page, monetary amounts, casualty counts and every figure. Exceptions only.</p>
       <div id="auditBody"></div>
     </div>
   </section>
@@ -132,7 +131,7 @@
     <p>Figures and number formats, currencies, dates, ordinals and Roman numerals, numbering sequences (in the original too), paragraphs, sentences, footnotes and tables, list order, UN document symbols byte for byte and the documents their links open, the title page and the corner symbol, web links (and the link table, if you load one), signs, reference lists and names on sanctions lists, untranslated text, doubled words, brackets and quotation marks, spacing, and consistency (the same sentence translated two ways). <strong>Checks</strong> lists them, each with an explanation, and switches any of them off.</p>
     <p>Left out on purpose: the running page headers and footers (page numbers, job numbers; the title page is checked), the table of contents and lists of annexes (their titles are checked where they stand), and a part left in the original's language, such as annexes circulated as submitted (one finding says where it starts).</p>
     <h3>Tabs</h3>
-    <p><strong>Findings</strong>: errors (red) and warnings (amber), filtered by severity, category or text. <strong>Links</strong>: every web link of the original beside the one of the translation, with what differs; <em>Compare</em> opens both pages side by side. <strong>Inventory</strong>: what each file holds (paragraphs, tables, notes, pictures, links, symbols...), differences in red. <strong>Audit log</strong>: a second look at the risky places (symbols, title page, sanctions names, money, casualty figures, every figure).</p>
+    <p><strong>Findings</strong>: errors (red) and warnings (amber), filtered by severity, category or text. <strong>Links</strong>: every web link of the original beside the one of the translation, with what differs; <em>Compare</em> opens both pages side by side. <strong>Inventory</strong>: what each file holds (paragraphs, tables, notes, pictures, links, symbols...), differences in red. <strong>High-risk areas</strong>: the same findings, grouped by the areas where a mistake does most harm (UN document symbols, title page, names on sanctions lists, money, dates, people killed or injured, other figures). Each area says whether issues were found, nothing of the kind is in the files, or its checks are switched off.</p>
     <h3>Link table</h3>
     <p><em>Export links</em> (tab Links) writes an Excel table with every link of the original. Fill in the column <em>Spanish address</em> (an empty cell: nothing to change) and load it with <em>Import link table</em>: every link of the translation that opens another address than the one you wrote is then reported. COMeT's Final Check writes and reads the same table. Final Check never guesses an address, and a web page cannot test whether other sites answer: COMeT's <em>Check links</em> does that.</p>
     <h3>Keys</h3>
