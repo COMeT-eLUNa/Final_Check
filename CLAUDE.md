@@ -37,6 +37,8 @@ The owner does not code. **Always answer in Spanish**, in plain terms.
 - `app/risk-areas.js` (pure): the tab High-risk areas and its part of the reports. It finds nothing new: it groups the
   findings, each in ONE area, by the words around the figure (whole words). Texts the user asked for (2026-12-27): "No issues
   detected", never "exceptions" nor "audit log". An area says apart when nothing of the kind is in the files or it is off.
+- `app/drop.js`: files dragged onto the app. It is the ONLY place that answers `dragover` (`dropEffect`): from the first
+  version to 0.13.1 the previews accepted and the page then refused, so no file could ever be dropped (user's report).
 - `app/wording.js`: the engine's messages name COMeT's tools (Transformations, FIX, Sort A-Z, Ignore); they are reworded
   here, never in the shared files. `tests/app-links.test.mjs` fails when a new message has no rule.
 - Layout (user's choice, 2026-12-25): the PREVIEWS on top, the tabs with the results below.
