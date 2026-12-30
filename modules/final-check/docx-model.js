@@ -642,7 +642,7 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
           // w:hyperlink is: ODS files make their links this way ("HYPERLINK \"https://undocs.org/...\"").
           const fct = _attr(rc, 'fldCharType');
           if (fct === 'begin') { flush(); ctx.fldStack = ctx.fldStack || []; ctx.fldStack.push({ code: '', link: null }); ctx.fld = ctx.fldStack[ctx.fldStack.length - 1]; }
-          else if (fct === 'separate' && ctx.fld) { flush(); ctx.fld.link = _hyperlinkFieldUrl(ctx.fld.code); }
+          else if (fct === 'separate' && ctx.fld) { flush(); ctx.fld.link = _webLink(_hyperlinkFieldUrl(ctx.fld.code)); }
           else if (fct === 'end' && ctx.fld) {
             flush();
             const code = ctx.fld.code.trim();
@@ -677,7 +677,12 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
 
     if (ln === 'hyperlink') {
       const rid = child.getAttributeNS(R_NS, 'id');
-      const url = rid && ctx.rels.external[rid] ? ctx.rels.external[rid] : null;
+      let url = rid && ctx.rels.external[rid] ? ctx.rels.external[rid] : null;
+      // The place in the page ("#section") Word may keep apart from the address, in w:anchor: without it the
+      // link was read (and carried over to the translation) as the top of the page (audit 2026-12-30, M-4).
+      // A w:hyperlink with only a w:anchor leads to a bookmark of this document (an index): no web link.
+      const anchor = _attr(child, 'anchor');
+      if (url && anchor && url.indexOf('#') === -1) url += '#' + anchor;
       _collectRuns(child, runs, ctx, url || linkUrl, baseRPr);
       continue;
     }
@@ -715,7 +720,7 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
     // did not see it and a correction of that paragraph could not be exported).
     // A simple HYPERLINK field (w:fldSimple w:instr="HYPERLINK ...") is a link too.
     if (ln === 'fldSimple') {
-      const url = _hyperlinkFieldUrl(_attr(child, 'instr') || '');
+      const url = _webLink(_hyperlinkFieldUrl(_attr(child, 'instr') || ''));
       _collectRuns(child, runs, ctx, url || linkUrl, baseRPr);
       continue;
     }
@@ -736,6 +741,16 @@ export function _hyperlinkFieldUrl(code) { // Exported for the tests
   const target = /^\s*(?:\\[a-z]\s+"[^"]*"\s*)*"([^"]+)"/i.exec(rest) || /^\s*([^\s\\"]+)/.exec(rest);
   if (target && !/^\\/.test(target[1])) return target[1] + (anchor ? '#' + anchor[1] : '');
   return anchor ? '#' + anchor[1] : null;
+}
+
+/**
+ * A WEB link, or null: a HYPERLINK field that only leads to a bookmark of this document ("\\l", an index) is not
+ * one, the same as a w:hyperlink with only a w:anchor (audit 2026-12-30, M-3). The two ways Word writes an index
+ * used to be read differently, one as a link "#_Toc..." and the other as no link, so two files written each its
+ * own way gave links "missing" in Analyze and LINKS that no one could add.
+ */
+function _webLink(url) {
+  return url && url.charAt(0) !== '#' ? url : null;
 }
 
 /** The link of the innermost open HYPERLINK field whose result is being read, or null. */
