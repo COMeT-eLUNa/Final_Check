@@ -103,4 +103,22 @@ const L = (t) => ({ t, link: 'https://undocs.org/en/A/79/1' });
   check('a table of data is checked', contentsParts(m).tables.length === 0);
 }
 
+// ---- Quotation marks after a figure (user's report, 2026-12-30) ----
+{
+  const q = (s, t) => analyse([s], [t], { brackets: true }).issues.filter(i => i.check === 'brackets' && /quotation/.test(i.title));
+  check('a title closed after a year is balanced', q('It published its Science and Technology Macro Trends Report 2025\u20132045, which examined trends.',
+    'Public\u00f3 su informe \u201cScience and Technology Macro Trends Report 2025\u20132045\u201d, en el que se examinaron tendencias.').length === 0);
+  check('a course closed after a year is balanced', q('RACVIAC held a Course on the Vienna Document 2011.',
+    'El RACVIAC celebr\u00f3 un \u201cCurso sobre el Documento de Viena 2011\u201d.').length === 0);
+  check('a quotation opened after a figure and a space', q('See report 2025 for details.', 'V\u00e9ase el informe 2025 \u201cTendencias\u201d para m\u00e1s detalles.').length === 0);
+  check('coordinates keep their seconds sign', q('The site lies at 32\u00b006\u201918\u201dN.', 'El lugar est\u00e1 en 32\u00b006\u201918\u201dN.').length === 0);
+  check('coordinates inside a quotation', q('He wrote \u201cthe site lies at 32\u00b006\u201918\u201dN\u201d in his notes.',
+    'Escribi\u00f3 \u201cel lugar est\u00e1 en 32\u00b006\u201918\u201dN\u201d en sus notas.').length === 0);
+  const open = q('It published its Macro Trends Report, which examined trends.', 'Public\u00f3 su informe \u201cMacro Trends Report, en el que se examinaron tendencias.');
+  check('a quotation left open is still found, said plainly', open.length === 1 && /left open/.test(open[0].message) && /has none of these marks/.test(open[0].message),
+    JSON.stringify(open.map(i => i.message)));
+  const after = q('It published its Macro Trends Report 2025, which examined trends.', 'Public\u00f3 su informe \u201cMacro Trends Report 2025, en el que se examinaron tendencias.');
+  check('a quotation left open before a figure is still found', after.length === 1, JSON.stringify(after.map(i => i.message)));
+}
+
 finish();
