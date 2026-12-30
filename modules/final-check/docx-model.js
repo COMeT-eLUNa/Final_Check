@@ -180,7 +180,11 @@ function _readRunProps(rPr) {
 function _readParaProps(pPr) {
   if (!pPr) return {};
   const out = {};
-  const get = (n) => pPr.getElementsByTagNameNS(W_NS, n)[0];
+  // DIRECT children only, as for the runs (_readRunProps). A <w:pPrChange> inside the pPr holds the paragraph's
+  // PREVIOUS properties (another reviser's tracked change of its format), and the pPr's own <w:rPr> is the
+  // paragraph MARK's (its w:spacing is the spacing of the letters, not of the paragraph): a deep search read
+  // both as the paragraph's own (audit 2026-12-30, 1.5).
+  const get = (n) => _kid(pPr, n);
   const jcEl = get('jc');
   if (jcEl) {
     const v = _attr(jcEl, 'val');
@@ -212,7 +216,7 @@ function _readParaProps(pPr) {
 
 /** Parse styles.xml into styleId -> { basedOn, pPr, rPr, name } plus doc defaults. */
 async function _parseStyles(zip) {
-  const styles = { byId: new Map(), defaultRPr: {}, defaultPPr: {} };
+  const styles = { byId: new Map(), defaultRPr: {}, defaultPPr: {}, defaultParaStyle: null };
   const f = zip.file('word/styles.xml');
   if (!f) return styles;
   let dom;
@@ -250,6 +254,11 @@ async function _parseStyles(zip) {
         for (const k of c.childNodes) if (k.nodeType === 1 && k.localName === 'rPr') { cr = k; break; }
         if (kind && cr) { if (!cond) cond = {}; cond[kind] = _readRunProps(cr); }
       }
+    }
+    // The document's default paragraph style (w:default on a paragraph style): the first one Word finds.
+    const dflt = _attr(st, 'default');
+    if (!styles.defaultParaStyle && _attr(st, 'type') === 'paragraph' && (dflt === '1' || dflt === 'true' || dflt === 'on')) {
+      styles.defaultParaStyle = id;
     }
     styles.byId.set(id, {
       basedOn: basedOnEl ? _attr(basedOnEl, 'val') : null,
@@ -944,13 +953,14 @@ async function _parseNumbering(zip) {
  */
 function _computeListPrefix(pPrEl, ctx) {
   if (!pPrEl || !ctx.numbering) return '';
-  const numPr = pPrEl.getElementsByTagNameNS(W_NS, 'numPr')[0];
+  // A direct child: the w:numPr inside a w:pPrChange is the numbering the paragraph HAD (see _readParaProps).
+  const numPr = _kid(pPrEl, 'numPr');
   if (!numPr) return '';
-  const numIdEl = numPr.getElementsByTagNameNS(W_NS, 'numId')[0];
+  const numIdEl = _kid(numPr, 'numId');
   if (!numIdEl) return '';
   const numId = _attr(numIdEl, 'val');
   if (numId === null || numId === '0') return ''; // numId 0 = numbering removed
-  const ilvlEl = numPr.getElementsByTagNameNS(W_NS, 'ilvl')[0];
+  const ilvlEl = _kid(numPr, 'ilvl');
   const ilvl = ilvlEl ? (parseInt(_attr(ilvlEl, 'val'), 10) || 0) : 0;
 
   const absId = ctx.numbering.numToAbs.get(numId);
@@ -1012,9 +1022,14 @@ function _makeParas(pEl, loc, ctx, model) {
     if (c.nodeType === 1 && c.localName === 'pPr') { pPrEl = c; break; }
   }
   if (pPrEl) {
-    const st = pPrEl.getElementsByTagNameNS(W_NS, 'pStyle')[0];
+    // A direct child: the w:pStyle inside a w:pPrChange is the style the paragraph HAD (see _readParaProps).
+    const st = _kid(pPrEl, 'pStyle');
     if (st) styleId = _attr(st, 'val');
   }
+  // A paragraph that names no style has the document's DEFAULT paragraph style ("Normal"), as in Word (audit
+  // 2026-12-30, M-2): its alignment, indents and formatting were not applied.
+  const ownStyle = !!styleId;
+  if (!styleId) styleId = ctx.styles.defaultParaStyle || null;
   const resolved = _resolveStyle(ctx.styles, styleId, ctx.styleMemo, 0);
   // Inside a Word content control? ('whole' / 'part', see _ccOf.)
   const cc = _ccOf(pEl);
@@ -1028,8 +1043,12 @@ function _makeParas(pEl, loc, ctx, model) {
   }
   const directPPr = _readParaProps(pPrEl);
   const fmt = { ...ctx.styles.defaultPPr, ...resolved.pPr, ...directPPr };
-  // The table style of the cell the paragraph is in, under the paragraph style (see _tableLayer).
-  const baseRPr = { ...ctx.styles.defaultRPr, ..._tableLayer(pEl, ctx), ...resolved.rPr };
+  // The table style of the cell the paragraph is in, under the paragraph style (see _tableLayer); over the
+  // default paragraph style when the paragraph names none, as Word lets a table style win over "Normal".
+  const tblRPr = _tableLayer(pEl, ctx);
+  const baseRPr = ownStyle
+    ? { ...ctx.styles.defaultRPr, ...tblRPr, ...resolved.rPr }
+    : { ...ctx.styles.defaultRPr, ...resolved.rPr, ...tblRPr };
   // The marks the paragraph's STYLE gives its text before any run says
   // otherwise. The editor shows (and hands back) the formatting a word ends up
   // with, style included, while a run's XML only says what it adds: the export
@@ -1052,7 +1071,9 @@ function _makeParas(pEl, loc, ctx, model) {
   const sname = (resolved.name || '').toLowerCase();
   if (sid.indexOf('heading') === 0 || sid.indexOf('title') === 0 ||
       sname.indexOf('heading') === 0 || sname.indexOf('title') === 0) isHeading = true;
-  if (pPrEl && pPrEl.getElementsByTagNameNS(W_NS, 'outlineLvl')[0]) isHeading = true;
+  // The paragraph's own outline level (a direct child; level 9 is Word's "Body Text", no level at all).
+  const olv = _kid(pPrEl, 'outlineLvl');
+  if (olv && _attr(olv, 'val') !== '9') isHeading = true;
 
   const allRuns = [];
   // A field never spans two paragraphs: start each one with no field open, so

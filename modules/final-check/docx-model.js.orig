@@ -239,14 +239,175 @@ async function _parseStyles(zip) {
       if (c.localName === 'pPr') pPr = c;
       else if (c.localName === 'rPr') rPr = c;
     }
+    // A TABLE style's conditional formatting (w:tblStylePr: the header row, the first column...): only its run
+    // properties are read (_tableLayer).
+    let cond = null;
+    if (_attr(st, 'type') === 'table') {
+      for (const c of st.childNodes) {
+        if (c.nodeType !== 1 || c.localName !== 'tblStylePr') continue;
+        const kind = _attr(c, 'type');
+        let cr = null;
+        for (const k of c.childNodes) if (k.nodeType === 1 && k.localName === 'rPr') { cr = k; break; }
+        if (kind && cr) { if (!cond) cond = {}; cond[kind] = _readRunProps(cr); }
+      }
+    }
     styles.byId.set(id, {
       basedOn: basedOnEl ? _attr(basedOnEl, 'val') : null,
       name: nameEl ? (_attr(nameEl, 'val') || '') : '',
+      type: _attr(st, 'type') || '',
       pPr: _readParaProps(pPr),
-      rPr: _readRunProps(rPr)
+      rPr: _readRunProps(rPr),
+      cond
     });
   }
   return styles;
+}
+
+// ------------------------------------------------------------------
+// Character and table styles (audit 2026-12-30, 1.1)
+// ------------------------------------------------------------------
+//
+// A word's look is built in layers, as Word builds it: the document defaults, the TABLE style (with the
+// conditional formatting of the row / column the cell is in), the PARAGRAPH style, the CHARACTER style of the
+// run (w:rStyle) and, last, the run's own properties. The character and table styles used to be skipped: a
+// sentence in italics through Word's "Emphasis" style read as plain, so the translation's italics written on the
+// run looked like formatting the original has nowhere (and, with the underline of the "Hyperlink" style, the
+// same for every link). services/docx-track-changes.js reads the run's layers with the SAME rules (the marks of
+// each character style travel to it with the paragraph's baseMarks, `_char`), or a correction would write format
+// changes nobody made.
+//
+// TOGGLES. Bold, italics, capitals, small capitals, strikethrough and hidden are "toggle" properties: a
+// CHARACTER style that turns one on SWITCHES it over what the paragraph gives (Emphasis inside a paragraph in
+// italics is upright), while the run's own properties set it outright. The other properties of a character style
+// (underline, superscript / subscript, size, colour, highlight) replace the value under them. Between the table
+// style and the paragraph style, the paragraph style wins on what it says.
+
+const TOGGLE_KEYS = ['b', 'i', 'caps', 'smallCaps', 'strike', 'vanish'];
+
+/** `base` (the paragraph's properties) with the character style `cs` laid over it. */
+function _overCharStyle(base, cs) {
+  if (!cs) return base;
+  const out = { ...base };
+  for (const k of Object.keys(cs)) {
+    if (TOGGLE_KEYS.indexOf(k) !== -1) { if (cs[k]) out[k] = !base[k]; }
+    else if (k === 'sup' || k === 'sub') { out.sup = !!cs.sup; out.sub = !!cs.sub; }
+    else out[k] = cs[k];
+  }
+  return out;
+}
+
+/** The resolved properties of the character style a run names (w:rStyle, a DIRECT child), or null. */
+function _charStyleOf(rPr, ctx) {
+  if (!rPr || !ctx || !ctx.styles) return null;
+  let rs = null;
+  for (const c of rPr.childNodes) {
+    if (c.nodeType === 1 && c.localName === 'rStyle' && c.namespaceURI === W_NS) { rs = c; break; }
+  }
+  const id = rs ? _attr(rs, 'val') : null;
+  if (!id || !ctx.styles.byId.has(id)) return null;
+  const st = _resolveStyle(ctx.styles, id, ctx.styleMemo, 0);
+  return st && st.rPr && Object.keys(st.rPr).length ? st.rPr : null;
+}
+
+/**
+ * The marks of every character style, for the export engine (docx-track-changes.js marksOfRpr): per style id,
+ * the toggles it turns on (true = switch over) and the underline / vertical alignment it sets. Built once per
+ * file.
+ */
+function _charMarksOf(ctx) {
+  const styles = ctx.styles;
+  if (styles._charMarks) return styles._charMarks;
+  const out = {};
+  for (const [id, st] of styles.byId) {
+    if (st.type !== 'character') continue;
+    const r = _resolveStyle(styles, id, ctx.styleMemo, 0).rPr || {};
+    const m = {};
+    for (const k of ['b', 'i', 'strike', 'caps', 'smallCaps']) if (r[k]) m[k] = true;
+    if (r.u !== undefined) m.u = !!r.u;
+    if (r.sup) m.va = 'superscript'; else if (r.sub) m.va = 'subscript';
+    if (Object.keys(m).length) out[id] = m;
+  }
+  styles._charMarks = out;
+  return out;
+}
+
+/** A table style's conditional run properties, its basedOn chain merged (the nearer style wins). */
+function _tableCond(styles, id, depth) {
+  if (!id || !styles.byId.has(id) || depth > 8) return {};
+  if (!styles._tblCond) styles._tblCond = new Map();
+  if (styles._tblCond.has(id)) return styles._tblCond.get(id);
+  const st = styles.byId.get(id);
+  const base = st.basedOn ? _tableCond(styles, st.basedOn, depth + 1) : {};
+  const out = { ...base };
+  for (const k of Object.keys(st.cond || {})) out[k] = { ...(base[k] || {}), ...st.cond[k] };
+  styles._tblCond.set(id, out);
+  return out;
+}
+
+/** A child of `parent` in the Word namespace, by name (direct children only). */
+function _kid(parent, name) {
+  if (!parent) return null;
+  for (const c of parent.childNodes) if (c.nodeType === 1 && c.localName === name && c.namespaceURI === W_NS) return c;
+  return null;
+}
+
+/**
+ * The run properties the TABLE style gives a paragraph inside a table cell: the style's own, then its
+ * conditional formatting for the whole table, the first / last column, the first / last row (the header) and
+ * the corner cells, as far as the table's w:tblLook switches them on. {} outside a table or with no table style.
+ * The paragraph's own table is the NEAREST one (a nested table has its own); a paragraph of a text box is in no
+ * table.
+ */
+function _tableLayer(pEl, ctx) {
+  let tc = null, tr = null, tbl = null;
+  for (let n = pEl.parentNode; n && n.nodeType === 1; n = n.parentNode) {
+    const ln = n.localName;
+    if (!tc) {
+      if (ln === 'tc') tc = n;
+      else if (ln === 'txbxContent' || ln === 'body' || ln === 'footnote' || ln === 'endnote' || ln === 'hdr' || ln === 'ftr') return {};
+    } else if (!tr) {
+      if (ln === 'tr') tr = n;
+    } else if (ln === 'tbl') { tbl = n; break; }
+  }
+  if (!tbl) return {};
+  const styles = ctx.styles;
+  const tblPr = _kid(tbl, 'tblPr');
+  const tsEl = _kid(tblPr, 'tblStyle');
+  const id = tsEl ? _attr(tsEl, 'val') : null;
+  if (!id || !styles.byId.has(id)) return {};
+  if (!styles._tblRows) styles._tblRows = new WeakMap();
+  let rows = styles._tblRows.get(tbl);
+  if (!rows) { rows = _wrappedChildren(tbl, 'tr'); styles._tblRows.set(tbl, rows); }
+  const r = rows.indexOf(tr);
+  const cells = _wrappedChildren(tr, 'tc');
+  const c = cells.indexOf(tc);
+  // Which conditional formats the table uses. Word writes w:tblLook on every table (as attributes or, in older
+  // files, as the hex w:val); without one, its default for a new table: header row and first column.
+  const lk = _kid(tblPr, 'tblLook');
+  const on = (name, bit) => {
+    if (!lk) return name === 'firstRow' || name === 'firstColumn';
+    const a = _attr(lk, name);
+    if (a !== null && a !== '') return a === '1' || a === 'true' || a === 'on';
+    const hex = parseInt(_attr(lk, 'val') || '', 16);
+    return !isNaN(hex) && (hex & bit) !== 0;
+  };
+  const fr = r === 0 && on('firstRow', 0x0020);
+  const lr = r === rows.length - 1 && r > 0 && on('lastRow', 0x0040);
+  const fc = c === 0 && on('firstColumn', 0x0080);
+  const lc = c === cells.length - 1 && c > 0 && on('lastColumn', 0x0100);
+  const own = _resolveStyle(styles, id, ctx.styleMemo, 0).rPr || {};
+  const cond = _tableCond(styles, id, 0);
+  const out = { ...own, ...(cond.wholeTable || {}) };
+  const add = (k) => { if (cond[k]) Object.assign(out, cond[k]); };
+  if (fc) add('firstCol');
+  if (lc) add('lastCol');
+  if (fr) add('firstRow');
+  if (lr) add('lastRow');
+  if (fr && fc) add('nwCell');
+  if (fr && lc) add('neCell');
+  if (lr && fc) add('swCell');
+  if (lr && lc) add('seCell');
+  return out;
 }
 
 /** Resolve a style chain (basedOn) into merged pPr/rPr, memoized. */
@@ -380,17 +541,9 @@ function _collectRuns(node, runs, ctx, linkUrl, baseRPr) {
         if (rc.nodeType === 1 && rc.localName === 'rPr' && rc.namespaceURI === W_NS) { ownRPr = rc; break; }
       }
       const direct = _readRunProps(ownRPr);
-      const props = { ...baseRPr, ...direct };
-      // A CHARACTER STYLE that hides its text (w:rStyle -> a style with w:vanish): only its "hidden" is taken
-      // here; this reader does not resolve the other formatting of character styles.
-      if (direct.vanish === undefined && ownRPr) {
-        let rs = null;
-        for (const c of ownRPr.childNodes) if (c.nodeType === 1 && c.localName === 'rStyle' && c.namespaceURI === W_NS) { rs = c; break; }
-        if (rs) {
-          const st = _resolveStyle(ctx.styles, _attr(rs, 'val'), ctx.styleMemo, 0);
-          if (st && st.rPr && st.rPr.vanish) props.vanish = true;
-        }
-      }
+      // The run's CHARACTER STYLE (w:rStyle) between the paragraph's properties and its own (see _overCharStyle):
+      // bold, italics, underline... and the "hidden" of a style that hides its text.
+      const props = { ..._overCharStyle(baseRPr, _charStyleOf(ownRPr, ctx)), ...direct };
       // A character TYPED in a symbol font (a run in Wingdings whose w:t is "\u00fc", or the U+F0FC
       // Word writes for the same glyph) is the sign that font draws, the same as a <w:sym>: the tick of one
       // side and the "\u00fc" of the other were reported as different symbols. One character for one, so the
@@ -875,7 +1028,8 @@ function _makeParas(pEl, loc, ctx, model) {
   }
   const directPPr = _readParaProps(pPrEl);
   const fmt = { ...ctx.styles.defaultPPr, ...resolved.pPr, ...directPPr };
-  const baseRPr = { ...ctx.styles.defaultRPr, ...resolved.rPr };
+  // The table style of the cell the paragraph is in, under the paragraph style (see _tableLayer).
+  const baseRPr = { ...ctx.styles.defaultRPr, ..._tableLayer(pEl, ctx), ...resolved.rPr };
   // The marks the paragraph's STYLE gives its text before any run says
   // otherwise. The editor shows (and hands back) the formatting a word ends up
   // with, style included, while a run's XML only says what it adds: the export
@@ -885,6 +1039,9 @@ function _makeParas(pEl, loc, ctx, model) {
     b: !!baseRPr.b, i: !!baseRPr.i, u: !!baseRPr.u, strike: !!baseRPr.strike,
     caps: !!baseRPr.caps, smallCaps: !!baseRPr.smallCaps, sup: !!baseRPr.sup, sub: !!baseRPr.sub
   };
+  // The marks of the file's character styles go with them (not enumerable: the marks themselves stay eight
+  // keys), so the export engine reads a run's w:rStyle as this reader does.
+  Object.defineProperty(baseMarks, '_char', { value: _charMarksOf(ctx), enumerable: false });
 
   // Automatic list number (numbers the paragraph, i.e. its FIRST line).
   const listPrefix = _computeListPrefix(pPrEl, ctx);
