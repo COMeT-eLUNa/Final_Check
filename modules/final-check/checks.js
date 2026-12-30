@@ -991,6 +991,38 @@ export function linkBalance(src, tgt, alignment) {
  * @param {Object} opts  { paragraphs, tables, footnotes, numbers, numformat,
  *                         sentences, ... } booleans
  */
+/**
+ * Curly quotation marks that are the SECONDS or INCHES sign written with them
+ * ("32\u00b006\u201918\u201dN") turned into that sign, U+2033 (same length, so
+ * the offsets hold). A closing mark after a figure closes a quotation when one
+ * is open before it ("su informe \u201cMacro Trends Report 2025\u20132045\u201d"
+ * closes its title: it was read as seconds, user's report 2026-12-30), unless
+ * a compass point follows it ("18\u201dN"); an opening mark is the sign only when
+ * it touches the figure ("2025 \u201cTitle\u201d" opens a quotation).
+ */
+function _secondsSigns(text) {
+  const s = String(text || '');
+  if (s.indexOf('\u201c') === -1 && s.indexOf('\u201d') === -1) return s;
+  let out = '', open = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charAt(i);
+    if (c !== '\u201c' && c !== '\u201d') { out += c; continue; }
+    const glued = i > 0 && /\d/.test(s.charAt(i - 1));
+    const spaced = !glued && i > 1 && /[ \u00a0]/.test(s.charAt(i - 1)) && /\d/.test(s.charAt(i - 2));
+    if (c === '\u201d') {
+      const compass = glued && /^[NSEWO](?![A-Za-z\u00c0-\u024f])/.test(s.slice(i + 1, i + 3));
+      if (open > 0 && !compass) { open--; out += c; continue; }
+      out += (glued || spaced) ? '\u2033' : c;
+    } else if (glued) {
+      out += '\u2033';
+    } else {
+      open++;
+      out += c;
+    }
+  }
+  return out;
+}
+
 export function* runChecksStaged(src, tgt, alignment, opts) {
   const issues = [];
   // The language of the original ('en' unless the app says otherwise).
@@ -2058,10 +2090,7 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
         { open: '\u00ab', close: '\u00bb', what: 'angle quotation marks (\u00ab \u00bb)' },
         { open: '\u201c', close: '\u201d', what: 'curly quotation marks' }
       ]) {
-        // A mark right after a figure is the seconds or inches sign ("32\u00b006\u201918\u201dN"),
-        // not a quotation mark (same length, so the offsets hold).
-        const secs = (t) => String(t || '').replace(/(\d[ \u00a0]?)[\u201c\u201d]/g, '$1\u2033');
-        const sTxt = secs(sp.text), tTxt = secs(tp.text);
+        const sTxt = _secondsSigns(sp.text), tTxt = _secondsSigns(tp.text);
         const sBal = _countOutside(sTxt, q.open, []) === _countOutside(sTxt, q.close, []);
         if (!sBal) continue;                     // the source itself runs on
         const tOpen = _countOutside(tTxt, q.open, []);
@@ -2074,7 +2103,10 @@ export function* runChecksStaged(src, tgt, alignment, opts) {
           severity: 'warn',
           title: 'Unbalanced quotation marks',
           tgtSpans: qSpans.length ? qSpans : null,
-          message: 'The target paragraph opens ' + tOpen + ' and closes ' + tClose + ' ' + q.what + ', while the source paragraph balances its own. A quotation that runs across several paragraphs is not reported: this one is anchored on the source.',
+          message: 'The target paragraph opens ' + tOpen + ' and closes ' + tClose + ' ' + q.what + ': ' +
+            (tOpen > tClose ? 'a quotation is left open (or closed with another kind of mark).' : 'a mark closes a quotation that was never opened.') + ' ' +
+            (_countOutside(sTxt, q.open, []) ? 'The source paragraph closes each of its own, so this is not a quotation running on into the next paragraph.'
+              : 'The source paragraph has none of these marks: the quotation is the translation\'s own, and it does not run on into the next paragraph there either.'),
           srcParaId: srcId,
           tgtParaId: tgtId,
           srcSpans: null,
